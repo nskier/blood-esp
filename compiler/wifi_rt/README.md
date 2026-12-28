@@ -9,7 +9,7 @@ Freestanding bare-metal Wi-Fi and QSPI Flash runtime for the ESP32-C6 (RV32IMAC)
 | `start_wifi.S` | Cold boot (`_start`), 256B-aligned `norvc` `mtvec` table, PLIC IRQ trampoline, CLINT MSIP context switcher, IRAM exception entry. |
 | `wifi_osi.c` | 16B-aligned free-list heap, 10-task preemptive scheduler, 1 kHz `SYSTIMER_TARGET0` tick and timer daemon, semaphores/mutexes/queues, `wifi_osi_funcs_t`, ROM syscall table (`0x4087ffd4`), and IRAM-only exception handler. |
 | `wifi_phy_c6.c` | Early bringup (APM/WDT disable, 160 MHz PLL, PMU/I2C RF power-up), PHY calibration, SoftAP/WPA2-PSK STA init, and 12-slot raw 802.3 RX ring + TX bridge. |
-| `blood_rt_wifi.c` | LTO-inlined intrinsics, Blood `0.0.25` runtime globals and scoped arena hooks (`__blood_arena_drops`, `BLOOD_MIN_ALIGN = 16`), per-function traps, SoftAP/STA config wrappers, and optional stream bridge (`wifi_rt_br_*`). |
+| `blood_rt_wifi.c` | LTO-inlined intrinsics, Blood `0.0.26` runtime globals and scoped arena hooks (`__blood_arena_drops`, `BLOOD_MIN_ALIGN = 16`), per-function traps, SoftAP/STA config wrappers, and optional stream bridge (`wifi_rt_br_*`). |
 | `flash_store.c` | Double-buffered A/B QSPI Flash store at `0x3E0000`/`0x3E4000` (16 KB/slot, 16,368 B max payload, CRC-32, header-last commit, IRAM XIP-safe). Exports `esp_flash_*` and `wifi_flash_*`. |
 | `esp32c6_wifi.ld` | Linker script for Flash XIP, IRAM/DRAM, BSS/arena, Wi-Fi heap, and main stack (64 KB default; override via `--defsym=_wifi_main_stack_size=...`). |
 | `rom/*.ld` | ESP32-C6 Mask ROM symbol tables. |

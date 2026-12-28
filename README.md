@@ -6,7 +6,7 @@ Bare-metal ESP32-C6 (RISC-V RV32IMAC) toolchain, peripheral register crate, HAL,
   <img src="docs/blood_liquid.webp" alt="FLIP fluid simulation running in bare-metal Blood on an ESP32-C6 with I2C OLED and accelerometer" width="520" />
 </p>
 
-Firmware runs without ESP-IDF or FreeRTOS (loaded by the board's existing ESP32-C6 second-stage bootloader at `0x0`) and builds with stock Blood `0.0.25`. The build script compiles Blood normally through typechecking, ownership, linear-type checking, and the BIR prover, then retargets the freestanding 32-bit LLVM IR to `riscv32-unknown-none-elf` with full LTO and automatic IRAM/Flash placement.
+Firmware runs without ESP-IDF or FreeRTOS (loaded by the board's existing ESP32-C6 second-stage bootloader at `0x0`) and builds with stock Blood `0.0.26`. The build script compiles Blood normally through typechecking, ownership, linear-type checking, and the BIR prover, then retargets the freestanding 32-bit LLVM IR to `riscv32-unknown-none-elf` with full LTO and automatic IRAM/Flash placement.
 
 ## Packages
 
@@ -52,7 +52,7 @@ test "zero-heap sensor cycle" {
 
 ## Requirements
 
-You need [Blood](https://github.com/anomalyco/blood) `0.0.25`, Clang/LLVM with the RISC-V backend (`clang`, `llvm-link`, `llvm-dis`, `opt`, `llc`, `llvm-size`, `llvm-objdump`), `ld.lld` or `rust-lld`, `esptool`, and Python 3.10+.
+You need [Blood](https://github.com/anomalyco/blood) `0.0.26`, Clang/LLVM with the RISC-V backend (`clang`, `llvm-link`, `llvm-dis`, `opt`, `llc`, `llvm-size`, `llvm-objdump`), `ld.lld` or `rust-lld`, `esptool`, and Python 3.10+.
 
 ## Usage
 
@@ -102,7 +102,7 @@ python3 compiler/wifi_rt/fetch_blobs.py
   <img src="results/benchmark_chart.png" alt="ESP32-C6 Hardware Benchmarks: Bare-Metal Blood vs Safe Rust and C++20" width="840" />
 </p>
 
-Measured on an ESP32-C6 (QFN40 rev v0.2, 160 MHz HP core, DIO 80 MHz Flash) with Blood `0.0.25`, `rustc 1.99.0` (`#[forbid(unsafe_code)]` on compute bodies, `-C linker-plugin-lto`), and `clang++ 23.1.8` (`-fno-exceptions -fno-rtti`, `llvm-link` + `clang -O3` bitcode LTO). All 11 binaries share `compiler/rt/` startup, PLL setup, linker script, and `CSR_PCCR_MACHINE` cycle counter, and the tuned tiers (`blood_auto`, `rust_opt_*`, `cpp_o3_restrict_iram`) use matching RV32IMAC tuning (`sifive-e31`, 4-byte loop alignment, post-RA scheduling). Each number is the median of 3 hardware resets with verified checksums. Full tables, `-Oz` results, hashes, and raw logs are in [`results/esp32c6-hardware-report.md`](results/esp32c6-hardware-report.md); workloads are specified in [`bench/workloads.md`](bench/workloads.md).
+Measured on an ESP32-C6 (QFN40 rev v0.2, 160 MHz HP core, DIO 80 MHz Flash) with Blood `0.0.26`, `rustc 1.99.0` (`#[forbid(unsafe_code)]` on compute bodies, `-C linker-plugin-lto`), and `clang++ 23.1.8` (`-fno-exceptions -fno-rtti`, `llvm-link` + `clang -O3` bitcode LTO). All 11 binaries share `compiler/rt/` startup, PLL setup, linker script, and `CSR_PCCR_MACHINE` cycle counter, and the tuned tiers (`blood_auto`, `rust_opt_*`, `cpp_o3_restrict_iram`) use matching RV32IMAC tuning (`sifive-e31`, 4-byte loop alignment, post-RA scheduling). Each number is the median of 3 hardware resets with verified checksums. Full tables, `-Oz` results, hashes, and raw logs are in [`results/esp32c6-hardware-report.md`](results/esp32c6-hardware-report.md); workloads are specified in [`bench/workloads.md`](bench/workloads.md).
 
 | Workload (160 MHz cycles, lower is better) | Blood `auto` (`-O3` IRAM / `-Oz` Flash) | Blood `flash` (`-O3`) | Rust Safe (`-O3`) | Rust Safe Opt (`-O3` IRAM) | C++20 (`-O3`) | C++20 Tuned (`__restrict__` IRAM) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |

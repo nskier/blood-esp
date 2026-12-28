@@ -1,8 +1,8 @@
 {
   "_meta": {
-    "timestamp_utc": "2026-12-27T16:22:24Z",
-    "git_head": "4098c4f",
-    "blood": "blood 0.0.25 (store vintage #e480e909)",
+    "timestamp_utc": "2026-12-28T19:49:43Z",
+    "git_head": "a720eb0",
+    "blood": "blood 0.0.26 (#9278c48e, store vintage #33f2e756)",
     "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
     "clang": "clang version 23.1.8 (Fedora 23.1.8-2.fc45)",
     "esptool": "esptool v5.5.0",
@@ -64,7 +64,7 @@
       ],
       "mmio_gpio_burst": [
         360129,
-        360129,
+        360161,
         360129
       ],
       "cold_flash_state_machine_cold": [
@@ -85,9 +85,9 @@
     },
     "checksums_verified": true,
     "provenance": {
-      "timestamp_utc": "2026-12-27T16:22:24Z",
-      "git_head": "4098c4f",
-      "blood": "blood 0.0.25 (store vintage #e480e909)",
+      "timestamp_utc": "2026-12-28T19:49:43Z",
+      "git_head": "a720eb0",
+      "blood": "blood 0.0.26 (#9278c48e, store vintage #33f2e756)",
       "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
       "clang": "clang version 23.1.8 (Fedora 23.1.8-2.fc45)",
       "esptool": "esptool v5.5.0",
@@ -169,9 +169,9 @@
     },
     "checksums_verified": true,
     "provenance": {
-      "timestamp_utc": "2026-12-27T16:22:24Z",
-      "git_head": "4098c4f",
-      "blood": "blood 0.0.25 (store vintage #e480e909)",
+      "timestamp_utc": "2026-12-28T19:49:43Z",
+      "git_head": "a720eb0",
+      "blood": "blood 0.0.26 (#9278c48e, store vintage #33f2e756)",
       "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
       "clang": "clang version 23.1.8 (Fedora 23.1.8-2.fc45)",
       "esptool": "esptool v5.5.0",
@@ -183,14 +183,14 @@
     "label": "Blood Oz (-Oz Flash)",
     "lang": "blood",
     "expected_opt": "oz",
-    "bin_bytes": 74864,
-    "elf_sha256": "7a2a840d2a17fc79ad48a170f758d47c6c6c7704eb4938d9d947cf32d172355c",
-    "bin_sha256": "d251de27bba95f12bd6385281b894371c4f6f798113e48d0035ecd12b617137b",
+    "bin_bytes": 74832,
+    "elf_sha256": "9476925589ef927659c7c22be79a8a1fc5acae4c21e3d391556280dfe82e1a16",
+    "bin_sha256": "70f78aeb507dc3db100d094be95e045c696df3991de461524c3e8a70bee5da1b",
     "sections": {
       ".flash.appdesc": 256,
       ".flash.rodata": 496,
       ".flash.pad": 64784,
-      ".flash.text": 9248,
+      ".flash.text": 9220,
       ".iram1.text": 912,
       ".dram0.data": 0,
       ".dram0.bss": 0,
@@ -206,56 +206,56 @@
       "other_panic_calls": 0
     },
     "cycles_median": {
-      "crc32_slice": 534249,
-      "telemetry_parse": 135424,
-      "dsp_fir_q15": 817005,
-      "mmio_gpio_burst": 360312,
-      "cold_flash_state_machine_cold": 82116,
-      "cold_flash_state_machine_warm": 543816,
-      "fnv1a_4k": 656670
+      "crc32_slice": 493004,
+      "telemetry_parse": 136655,
+      "dsp_fir_q15": 811862,
+      "mmio_gpio_burst": 360324,
+      "cold_flash_state_machine_cold": 81764,
+      "cold_flash_state_machine_warm": 539060,
+      "fnv1a_4k": 574811
     },
     "cycles_all_runs": {
       "crc32_slice": [
-        534249,
-        534249,
-        534249
+        493004,
+        493004,
+        493004
       ],
       "telemetry_parse": [
-        135424,
-        135424,
-        135424
+        136655,
+        136655,
+        136655
       ],
       "dsp_fir_q15": [
-        817005,
-        817005,
-        817005
+        811862,
+        811862,
+        811862
       ],
       "mmio_gpio_burst": [
-        360312,
-        360360,
-        360312
+        360428,
+        360296,
+        360324
       ],
       "cold_flash_state_machine_cold": [
-        82116,
-        82116,
-        82116
+        81764,
+        81764,
+        81764
       ],
       "cold_flash_state_machine_warm": [
-        543816,
-        543816,
-        543816
+        539060,
+        539060,
+        539060
       ],
       "fnv1a_4k": [
-        656670,
-        656670,
-        656670
+        574811,
+        574811,
+        574811
       ]
     },
     "checksums_verified": true,
     "provenance": {
-      "timestamp_utc": "2026-12-27T16:22:24Z",
-      "git_head": "4098c4f",
-      "blood": "blood 0.0.25 (store vintage #e480e909)",
+      "timestamp_utc": "2026-12-28T19:49:43Z",
+      "git_head": "a720eb0",
+      "blood": "blood 0.0.26 (#9278c48e, store vintage #33f2e756)",
       "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
       "clang": "clang version 23.1.8 (Fedora 23.1.8-2.fc45)",
       "esptool": "esptool v5.5.0",
@@ -322,7 +322,7 @@
       "mmio_gpio_burst": [
         360544,
         360544,
-        360604
+        365828
       ],
       "cold_flash_state_machine_cold": [
         79684,
@@ -342,9 +342,9 @@
     },
     "checksums_verified": true,
     "provenance": {
-      "timestamp_utc": "2026-12-27T16:22:24Z",
-      "git_head": "4098c4f",
-      "blood": "blood 0.0.25 (store vintage #e480e909)",
+      "timestamp_utc": "2026-12-28T19:49:43Z",
+      "git_head": "a720eb0",
+      "blood": "blood 0.0.26 (#9278c48e, store vintage #33f2e756)",
       "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
       "clang": "clang version 23.1.8 (Fedora 23.1.8-2.fc45)",
       "esptool": "esptool v5.5.0",
@@ -431,9 +431,9 @@
     },
     "checksums_verified": true,
     "provenance": {
-      "timestamp_utc": "2026-12-27T16:22:24Z",
-      "git_head": "4098c4f",
-      "blood": "blood 0.0.25 (store vintage #e480e909)",
+      "timestamp_utc": "2026-12-28T19:49:43Z",
+      "git_head": "a720eb0",
+      "blood": "blood 0.0.26 (#9278c48e, store vintage #33f2e756)",
       "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
       "clang": "clang version 23.1.8 (Fedora 23.1.8-2.fc45)",
       "esptool": "esptool v5.5.0",
@@ -499,7 +499,7 @@
       ],
       "mmio_gpio_burst": [
         360259,
-        363259,
+        363703,
         360259
       ],
       "cold_flash_state_machine_cold": [
@@ -520,9 +520,9 @@
     },
     "checksums_verified": true,
     "provenance": {
-      "timestamp_utc": "2026-12-27T16:22:24Z",
-      "git_head": "4098c4f",
-      "blood": "blood 0.0.25 (store vintage #e480e909)",
+      "timestamp_utc": "2026-12-28T19:49:43Z",
+      "git_head": "a720eb0",
+      "blood": "blood 0.0.26 (#9278c48e, store vintage #33f2e756)",
       "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
       "clang": "clang version 23.1.8 (Fedora 23.1.8-2.fc45)",
       "esptool": "esptool v5.5.0",
@@ -609,9 +609,9 @@
     },
     "checksums_verified": true,
     "provenance": {
-      "timestamp_utc": "2026-12-27T16:22:24Z",
-      "git_head": "4098c4f",
-      "blood": "blood 0.0.25 (store vintage #e480e909)",
+      "timestamp_utc": "2026-12-28T19:49:43Z",
+      "git_head": "a720eb0",
+      "blood": "blood 0.0.26 (#9278c48e, store vintage #33f2e756)",
       "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
       "clang": "clang version 23.1.8 (Fedora 23.1.8-2.fc45)",
       "esptool": "esptool v5.5.0",
@@ -671,7 +671,7 @@
         355776
       ],
       "mmio_gpio_burst": [
-        362530,
+        360114,
         360114,
         360114
       ],
@@ -693,9 +693,9 @@
     },
     "checksums_verified": true,
     "provenance": {
-      "timestamp_utc": "2026-12-27T16:22:24Z",
-      "git_head": "4098c4f",
-      "blood": "blood 0.0.25 (store vintage #e480e909)",
+      "timestamp_utc": "2026-12-28T19:49:43Z",
+      "git_head": "a720eb0",
+      "blood": "blood 0.0.26 (#9278c48e, store vintage #33f2e756)",
       "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
       "clang": "clang version 23.1.8 (Fedora 23.1.8-2.fc45)",
       "esptool": "esptool v5.5.0",
@@ -777,9 +777,9 @@
     },
     "checksums_verified": true,
     "provenance": {
-      "timestamp_utc": "2026-12-27T16:22:24Z",
-      "git_head": "4098c4f",
-      "blood": "blood 0.0.25 (store vintage #e480e909)",
+      "timestamp_utc": "2026-12-28T19:49:43Z",
+      "git_head": "a720eb0",
+      "blood": "blood 0.0.26 (#9278c48e, store vintage #33f2e756)",
       "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
       "clang": "clang version 23.1.8 (Fedora 23.1.8-2.fc45)",
       "esptool": "esptool v5.5.0",
@@ -840,7 +840,7 @@
       ],
       "mmio_gpio_burst": [
         360118,
-        361038,
+        360118,
         360118
       ],
       "cold_flash_state_machine_cold": [
@@ -861,9 +861,9 @@
     },
     "checksums_verified": true,
     "provenance": {
-      "timestamp_utc": "2026-12-27T16:22:24Z",
-      "git_head": "4098c4f",
-      "blood": "blood 0.0.25 (store vintage #e480e909)",
+      "timestamp_utc": "2026-12-28T19:49:43Z",
+      "git_head": "a720eb0",
+      "blood": "blood 0.0.26 (#9278c48e, store vintage #33f2e756)",
       "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
       "clang": "clang version 23.1.8 (Fedora 23.1.8-2.fc45)",
       "esptool": "esptool v5.5.0",
@@ -945,9 +945,9 @@
     },
     "checksums_verified": true,
     "provenance": {
-      "timestamp_utc": "2026-12-27T16:22:24Z",
-      "git_head": "4098c4f",
-      "blood": "blood 0.0.25 (store vintage #e480e909)",
+      "timestamp_utc": "2026-12-28T19:49:43Z",
+      "git_head": "a720eb0",
+      "blood": "blood 0.0.26 (#9278c48e, store vintage #33f2e756)",
       "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
       "clang": "clang version 23.1.8 (Fedora 23.1.8-2.fc45)",
       "esptool": "esptool v5.5.0",

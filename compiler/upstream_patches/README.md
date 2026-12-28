@@ -1,6 +1,6 @@
 # Upstream Blood compiler patches
 
-Two patches against [`anomalyco/blood`](https://github.com/anomalyco/blood) (`dev` @ `1e05ab6258cac855380ffc7f9d82e50a4030312d`), verified with `blood 0.0.25 (store vintage #e480e909)` and LLVM 23.1.8 (`riscv32` backend). Both apply cleanly with `git apply --check` on a fresh checkout at `1e05ab62`.
+Two patches against [`anomalyco/blood`](https://github.com/anomalyco/blood) (`dev` @ `1e05ab6258cac855380ffc7f9d82e50a4030312d`), verified with LLVM 23.1.8 (`riscv32` backend). Both apply cleanly with `git apply --check` on a fresh checkout at `1e05ab62`; `0001` needs rebasing for `v0.0.26` (`5e39bf1d`), where `compiler/codegen/target_contract.blood` and `target_spec_tests.blood` moved (`0002` still applies cleanly).
 
 [`0001-riscv32-baremetal-targets.patch`](./0001-riscv32-baremetal-targets.patch) (30 files, +311/-74) adds `TargetArch.RiscV32`, `TargetOsKind.BareMetal`, `ParsedEnv.Elf`, `CAbi.RiscVIlp32`, and `TargetRuntime.EmbeddedFreestanding`, along with `esp32c3` (`riscv32imc`), `esp32c6` (`riscv32imac`), and `esp32p4` (`riscv32imafc`) target profiles. It separates canonical Blood triples from normalized `riscv32-unknown-none-elf` LLVM triples and default ISA features, sets the RV32 data layout (`e-m:e-p:32:32-i64:64-n32-S128`), registers `LlvmArch.RISCV` in `libllvm/load.blood`, implements Clang-23-matched `riscv_ilp32_agg` lowering, gates volatile widths to `U8`/`U16`/`U32`, and updates target test tables.
 
@@ -19,7 +19,7 @@ git am /path/to/blood-esp/compiler/upstream_patches/0002-embedded-freestanding-r
 
 ## Verification
 
-Run inside the patched checkout with `blood 0.0.25`. All 36 tests pass:
+Run inside the patched checkout at `1e05ab62`. All 36 tests pass:
 
 ```text
 $ blood check compiler/emit/libllvm.blood && blood check compiler/llvm/runtime/embedded.blood

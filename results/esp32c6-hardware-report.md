@@ -3,9 +3,9 @@
 *(Auto-generated from [`results/raw/esp32c6_bench_results.json`](raw/esp32c6_bench_results.json) by [`bench/generate_report.py`](../bench/generate_report.py).)*
 
 - **Measured Silicon:** Physical ESP32-C6 (QFN40, rev v0.2), 160 MHz HP RV32IMAC core, 16 MB QSPI Flash (DIO 80 MHz), 512 KB HP SRAM.
-- **Toolchains & Fair Tuning:** `blood 0.0.25 (store vintage #e480e909)` (`opt -passes=default<O3>` / `default<O2>` + `optsize minsize` on cold/Oz functions, `tune-cpu=sifive-e31`), `rustc 1.99.0 (b940084d7 2026-09-28)` (`-C linker-plugin-lto`, `+relax`, tuned variants with `-C target-cpu=sifive-e31`), `clang version 23.1.8 (Fedora 23.1.8-2.fc45)` (`clang++ -emit-llvm` + `llvm-link` + `clang -O3`/`-Oz` bitcode LTO, tuned variant with `-mtune=sifive-e31`), `esptool v5.5.0`.
+- **Toolchains & Fair Tuning:** `blood 0.0.26 (#9278c48e, store vintage #33f2e756)` (`opt -passes=default<O3>` / `default<O2>` + `optsize minsize` on cold/Oz functions, `tune-cpu=sifive-e31`), `rustc 1.99.0 (b940084d7 2026-09-28)` (`-C linker-plugin-lto`, `+relax`, tuned variants with `-C target-cpu=sifive-e31`), `clang version 23.1.8 (Fedora 23.1.8-2.fc45)` (`clang++ -emit-llvm` + `llvm-link` + `clang -O3`/`-Oz` bitcode LTO, tuned variant with `-mtune=sifive-e31`), `esptool v5.5.0`.
 - **Apples-to-Apples Parity:** All 3 languages execute identical workload algorithms from [`bench/workloads.md`](../bench/workloads.md) (1-sample FIR loop, 1-byte CRC-32/FNV-1a loops, 64-frame telemetry parser, 4-stage state machine, 10k APB GPIO writes) with `0 unsafe` in Blood and Safe Rust compute kernels. All 3 tuned tiers (`blood_auto`, `rust_opt_*`, `cpp_o3_restrict_iram`) use symmetric RV32IMAC codegen tuning (`sifive-e31` in-order scheduling, 4-byte loop alignment, post-RA scheduling, no asymmetric runtime unrolling).
-- **Provenance:** Git revision `4098c4f` (timestamp `2026-12-27T16:22:24Z`, partial_merge=`False`).
+- **Provenance:** Git revision `a720eb0` (timestamp `2026-12-28T19:49:43Z`, partial_merge=`False`).
 - **Methodology:** All 11 binaries share `compiler/rt/` startup, 160 MHz PLL setup, `CSR_PCCR_MACHINE` (`0x7e2`) hardware cycle counter, `Cache_Invalidate_ICache_Items`, and `esp32c6.ld`. Each binary was flashed and reset 3 times (231 total silicon measurements); all 7 reference checksums were verified bit-for-bit on every run.
 
 ---
@@ -46,13 +46,13 @@ Lower is better (`160 cycles = 1.000 us`). Bold marks the lowest median in each 
 
 | Workload | Blood `oz` | Rust `oz` | C++ `oz` |
 | --- | ---: | ---: | ---: |
-| `crc32_slice (10x4 KB)` | 534,249 | 533,290 | **491,987** |
-| `telemetry_parse (20x64 fr)` | 135,424 | 147,774 | **131,207** |
-| `dsp_fir_q15 (10x512x16)` | 817,005 | 1,230,318 | **799,432** |
-| `mmio_gpio_burst (10k writes)` | 360,312 | 360,272 | **360,081** |
-| `sm_warm (10x128 pkts)` | 543,816 | **474,246** | 482,800 |
-| `fnv1a_4k (20x4 KB)` | 656,670 | **574,304** | 655,898 |
-| `sm_cold (post I-cache inv)` | 82,116 | **73,960** | 74,533 |
+| `crc32_slice (10x4 KB)` | 493,004 | 533,290 | **491,987** |
+| `telemetry_parse (20x64 fr)` | 136,655 | 147,774 | **131,207** |
+| `dsp_fir_q15 (10x512x16)` | 811,862 | 1,230,318 | **799,432** |
+| `mmio_gpio_burst (10k writes)` | 360,324 | 360,272 | **360,081** |
+| `sm_warm (10x128 pkts)` | 539,060 | **474,246** | 482,800 |
+| `fnv1a_4k (20x4 KB)` | 574,811 | **574,304** | 655,898 |
+| `sm_cold (post I-cache inv)` | 81,764 | **73,960** | 74,533 |
 
 ---
 
@@ -62,16 +62,16 @@ Kernel bounds-check and `requires`-trap counts inspect the 10 timed benchmark fu
 
 | Variant | `.flash.text` | `.iram1.text` | Total Code | `.flash.rodata` (+appdesc) | `.dram0.bss` | Kernel Bounds | Kernel Requires | Total Bounds | Max Run Jitter (cyc) | ELF SHA-256 (short) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| `blood_auto` | 2,288 B | 10,340 B | 12,628 B | 752 B | 0 B | 0 | 3 | 7 | 0 | `cb4ae6b8b5e6` |
+| `blood_auto` | 2,288 B | 10,340 B | 12,628 B | 752 B | 0 B | 0 | 3 | 7 | 32 | `cb4ae6b8b5e6` |
 | `blood_flash` | 11,044 B | 1,316 B | 12,360 B | 752 B | 0 B | 0 | 3 | 7 | 0 | `c02d4489bdbd` |
-| `blood_oz` | 9,248 B | 912 B | 10,160 B | 752 B | 0 B | 0 | 3 | 9 | 48 | `7a2a840d2a17` |
-| `rust_o3` | 10,604 B | 1,324 B | 11,928 B | 1,792 B | 13,504 B | 3 | 0 | 3 | 60 | `ba4ed443ac09` |
+| `blood_oz` | 9,220 B | 912 B | 10,132 B | 752 B | 0 B | 0 | 3 | 9 | 132 | `9476925589ef` |
+| `rust_o3` | 10,604 B | 1,324 B | 11,928 B | 1,792 B | 13,504 B | 3 | 0 | 3 | 5,284 | `ba4ed443ac09` |
 | `rust_oz` | 6,748 B | 868 B | 7,616 B | 896 B | 13,504 B | 3 | 0 | 3 | 0 | `47ff1989d317` |
-| `rust_opt_o3` | 9,692 B | 1,324 B | 11,016 B | 1,808 B | 13,504 B | 0 | 0 | 0 | 3,000 | `20f99469ccae` |
+| `rust_opt_o3` | 9,692 B | 1,324 B | 11,016 B | 1,808 B | 13,504 B | 0 | 0 | 0 | 3,444 | `20f99469ccae` |
 | `rust_opt_iram` | 3,536 B | 7,844 B | 11,380 B | 1,808 B | 13,504 B | 0 | 0 | 0 | 0 | `837de26846fd` |
-| `cpp_o3` | 10,196 B | 1,136 B | 11,332 B | 1,648 B | 13,504 B | 0 | 0 | 0 | 2,416 | `f6fca1d8c216` |
+| `cpp_o3` | 10,196 B | 1,136 B | 11,332 B | 1,648 B | 13,504 B | 0 | 0 | 0 | 0 | `f6fca1d8c216` |
 | `cpp_oz` | 6,108 B | 856 B | 6,964 B | 880 B | 13,504 B | 0 | 0 | 0 | 0 | `2985b4a56312` |
-| `cpp_o3_iram` | 4,080 B | 7,728 B | 11,808 B | 1,648 B | 13,504 B | 0 | 0 | 0 | 920 | `5e7dd5b37be9` |
+| `cpp_o3_iram` | 4,080 B | 7,728 B | 11,808 B | 1,648 B | 13,504 B | 0 | 0 | 0 | 0 | `5e7dd5b37be9` |
 | `cpp_o3_restrict_iram` | 4,196 B | 7,648 B | 11,844 B | 1,648 B | 13,504 B | 0 | 0 | 0 | 0 | `392bb285d28e` |
 
 ---
