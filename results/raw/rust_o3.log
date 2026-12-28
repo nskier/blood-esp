@@ -54,7 +54,7 @@ CPU_MHZ=160
 BENCH:crc32_slice:493380:0x2f245a0a
 BENCH:telemetry_parse:149708:0x5655da5d
 BENCH:dsp_fir_q15:784355:0x833d4c83
-BENCH:mmio_gpio_burst:360604:0x60093718
+BENCH:mmio_gpio_burst:365828:0x60093718
 BENCH:cold_flash_state_machine_cold:79684:0x44fdf96a
 BENCH:cold_flash_state_machine_warm:425920:0x3f3c345e
 BENCH:fnv1a_4k:575174:0x0bd35dc5
