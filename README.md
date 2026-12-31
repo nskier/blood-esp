@@ -127,7 +127,7 @@ python3 bench/generate_report.py
 
 ## Upstream compiler patches
 
-[`compiler/upstream_patches/`](compiler/upstream_patches/) holds patches against `anomalyco/blood` (`dev` @ `1e05ab62`, 36/36 upstream compiler tests passing) adding native `riscv32imc`/`riscv32imac`/`riscv32imafc` targets, `TargetRuntime.EmbeddedFreestanding`, and compact RV32C alignment. Design notes live in [`docs/upstream-rfcs/`](docs/upstream-rfcs/).
+[`compiler/upstream_patches/`](compiler/upstream_patches/) holds patches against `anomalyco/blood` (`v0.0.28` @ `c3b7430d`, 36/36 upstream compiler tests passing) adding native `riscv32imc`/`riscv32imac`/`riscv32imafc` targets, `TargetSpec.RiscV32`, an embedded freestanding runtime, and compact RV32C alignment. Design notes live in [`docs/upstream-rfcs/`](docs/upstream-rfcs/).
 
 ## License
 

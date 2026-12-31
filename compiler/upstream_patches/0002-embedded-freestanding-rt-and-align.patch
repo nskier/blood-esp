@@ -1,6 +1,6 @@
-From e9a375abbeb412a3b760b3fe93756321ef03a500 Mon Sep 17 00:00:00 2001
+From 67a68d1601bbfc7d538d94c050172382ea2c88ac Mon Sep 17 00:00:00 2001
 From: nskier <nickskier02@gmail.com>
-Date: Sun, 27 Dec 2026 03:07:24 +0300
+Date: Thu, 31 Dec 2026 17:32:30 +0300
 Subject: [PATCH 2/2] llvm: add embedded freestanding runtime and RVC align 2
  loop placement
 
@@ -26,16 +26,16 @@ When targeting bare-metal embedded RISC-V32 targets (ESP32-C3/C6/P4):
  compiler/llvm/body/wasm.blood           |   4 +-
  compiler/llvm/ffi/trampoline_emit.blood |   2 +-
  compiler/llvm/ir.blood                  |  44 +++-
- compiler/llvm/llvm_riscv32_tests.blood  | 267 ++++++++++++++++++++++++
+ compiler/llvm/llvm_riscv32_tests.blood  | 266 ++++++++++++++++++++++++
  compiler/llvm/llvm_unit_rt.blood        |   2 +
  compiler/llvm/runtime/embedded.blood    | 242 +++++++++++++++++++++
  compiler/llvm/unit/export.blood         |   2 +-
- 7 files changed, 550 insertions(+), 13 deletions(-)
+ 7 files changed, 549 insertions(+), 13 deletions(-)
  create mode 100644 compiler/llvm/llvm_riscv32_tests.blood
  create mode 100644 compiler/llvm/runtime/embedded.blood
 
 diff --git a/compiler/llvm/body/wasm.blood b/compiler/llvm/body/wasm.blood
-index 7ed499a..fd498a4 100644
+index 7ed499ab..fd498a41 100644
 --- a/compiler/llvm/body/wasm.blood
 +++ b/compiler/llvm/body/wasm.blood
 @@ -2,9 +2,9 @@
@@ -51,20 +51,20 @@ index 7ed499a..fd498a4 100644
  
  /// Whether `t` emits freestanding wasm32 compact trap sites (`strip_blame` takes precedence).
 diff --git a/compiler/llvm/ffi/trampoline_emit.blood b/compiler/llvm/ffi/trampoline_emit.blood
-index 4088003..9c80a02 100644
+index d853656d..12c9d912 100644
 --- a/compiler/llvm/ffi/trampoline_emit.blood
 +++ b/compiler/llvm/ffi/trampoline_emit.blood
-@@ -375,7 +375,7 @@ pub fn trampoline_for(mut rows: Vec<EmitRow>, m: BirModule, mut memo: EmitMemo,
-     for b in backs { body.push(b) }
+@@ -378,7 +378,7 @@ pub fn trampoline_for(mut rows: Vec<EmitRow>, m: BirModule, mut memo: EmitMemo,
      let result = tramp_c_value(mut body, mut t, mut traps, m, mut memo, cb.ret, value_ty, value)?
      let pers: str = if embeds_eh { " personality ptr @__blood_export_personality" } else if cb_uw_eh { " personality ptr @__objc_personality_v0" } else { "" }
--    let out = "define internal $ext$rt @__blood_cb_$suffix(${c_join(params)}) ${loop_align(t.looped)}#0$pers {\nentry:\n${t.allocas}$head$body"
-+    let out = "define internal $ext$rt @__blood_cb_$suffix(${c_join(params)}) ${loop_align_for(target, t.looped)}#0$pers {\nentry:\n${t.allocas}$head$body"
+     let wasm_enter: str = if target_is_wasm(target) { "  call void @__blood_wasm_enter()\n" } else { "" }
+-    let out = "define internal $ext$rt @__blood_cb_$suffix(${c_join(params)}) ${loop_align(t.looped)}#0$pers {\nentry:\n${t.allocas}${wasm_enter}$head$body"
++    let out = "define internal $ext$rt @__blood_cb_$suffix(${c_join(params)}) ${loop_align_for(target, t.looped)}#0$pers {\nentry:\n${t.allocas}${wasm_enter}$head$body"
      tramp_arena_restore(mut out, m, flags)
      if m.uses_arena { out.push("  br i1 %cb_arena_owned, label %cb_arena_out, label %cb_ret\ncb_arena_out:\n  call void ${cb_arena_exit_sym()}()\n  br label %cb_ret\ncb_ret:\n") }
      push_cb_sentinel_pop(mut out, embeds_eh, mask_node, pal)
 diff --git a/compiler/llvm/ir.blood b/compiler/llvm/ir.blood
-index 1926c48..59fe734 100644
+index 322d45b1..ac0e0c70 100644
 --- a/compiler/llvm/ir.blood
 +++ b/compiler/llvm/ir.blood
 @@ -74,15 +74,16 @@ priv fn push_ir_placement(mut out: str, placement: FnPlacement, cold: bool) {
@@ -151,7 +151,7 @@ index 1926c48..59fe734 100644
  /// A declaration of `sym` its writer states: a compiler-owned runtime function or intrinsic
  /// ([[DeclKind.RuntimeFn]]), a user `extern` function ([[DeclKind.UserFn]]), an `@c_symbol`
  /// address placeholder ([[DeclKind.SymbolAddr]]), or an external global
-@@ -948,9 +974,9 @@ pub fn shard_finish(assembly: ShardAssembly, cfg: ShardConfig) -> str fails { Bo
+@@ -965,9 +991,9 @@ pub fn shard_finish(assembly: ShardAssembly, cfg: ShardConfig) -> str fails { Bo
          let kind = tag & 3u64
          let idx = tag >> 2u64
          if kind == 1u64 {
@@ -165,14 +165,14 @@ index 1926c48..59fe734 100644
          }
 diff --git a/compiler/llvm/llvm_riscv32_tests.blood b/compiler/llvm/llvm_riscv32_tests.blood
 new file mode 100644
-index 0000000..c12ff53
+index 00000000..3718300d
 --- /dev/null
 +++ b/compiler/llvm/llvm_riscv32_tests.blood
-@@ -0,0 +1,267 @@
+@@ -0,0 +1,266 @@
 +/// Bare-metal RISC-V32 (ESP32-C3 / ESP32-C6 / ESP32-P4) compiler & LLVM IR tests:
 +/// - Target profile, triple/alias parsing, normalized LLVM triple (`riscv32-unknown-none-elf`),
 +///   default ISA features (`+m,+c`, `+m,+a,+c`, `+m,+a,+f,+c`), datalayout, `PtrWidth.B32`,
-+///   `CAbi.RiscVIlp32`, `TargetRuntime.EmbeddedFreestanding`, and RV32 volatile width rules
++///   `CAbi.RiscVIlp32`, `TargetSpec.RiscV32`, and RV32 volatile width rules
 +/// - Clang-23-verified RISC-V ILP32 aggregate classification across 0..12 B
 +/// - Loop alignment (`align 2` for RVC density on embedded RISC-V32, zero `align 64` bloat,
 +///   `"frame-pointer"="none"`, no guard-page stack probes, while host x86-64 retains `align 64`)
@@ -264,13 +264,13 @@ index 0000000..c12ff53
 +}
 +
 +test "RISC-V32 bare-metal targets parse triples and aliases with exact datalayout, LLVM triple, features, ABI, and runtime contract" {
-+    let rows: Vec<(str, str, str, LlvmTarget, TargetId)> = [
-+        ("esp32c3", "riscv32imc-unknown-none-elf", "+m,+c", LlvmTarget.RiscV32Imc, TargetId.RiscV32Imc),
-+        ("esp32c6", "riscv32imac-unknown-none-elf", "+m,+a,+c", LlvmTarget.RiscV32Imac, TargetId.RiscV32Imac),
-+        ("esp32p4", "riscv32imafc-unknown-none-elf", "+m,+a,+f,+c", LlvmTarget.RiscV32Imafc, TargetId.RiscV32Imafc),
++    let rows: Vec<(str, str, str, LlvmTarget, TargetSpec)> = [
++        ("esp32c3", "riscv32imc-unknown-none-elf", "+m,+c", LlvmTarget.RiscV32Imc, TargetSpec.riscv32(.Imc)),
++        ("esp32c6", "riscv32imac-unknown-none-elf", "+m,+a,+c", LlvmTarget.RiscV32Imac, TargetSpec.riscv32(.Imac)),
++        ("esp32p4", "riscv32imafc-unknown-none-elf", "+m,+a,+f,+c", LlvmTarget.RiscV32Imafc, TargetSpec.riscv32(.Imafc)),
 +    ]
 +    for row in rows {
-+        let (alias, triple, feats, lt, tid) = row
++        let (alias, triple, feats, lt, spec) = row
 +        let p = target_profile(lt)
 +        assert p.arch == TargetArch.RiscV32 && p.arch.llvm_name() == "riscv32"
 +        assert p.os == TargetOsKind.BareMetal && p.ptr_width == PtrWidth.B32
@@ -282,14 +282,13 @@ index 0000000..c12ff53
 +        assert p.spelling() == alias && p.triple() == triple
 +        assert p.llvm_triple() == "riscv32-unknown-none-elf"
 +        assert p.llvm_default_features() == feats
-+        assert target_from_name_or_triple(alias) == Option.Some(ParsedTarget { target: lt, env: ParsedEnv.Elf })
++        assert target_from_name_or_triple(alias) == Option.Some(spec)
 +        assert target_from_triple(triple) == Option.Some(lt)
 +        assert shard_layout(lt) == "e-m:e-p:32:32-i64:64-n32-S128"
-+        let spec = target_spec(tid)
-+        assert spec.runtime == TargetRuntime.EmbeddedFreestanding
-+        assert spec.fp16 == Fp16Mode.FreestandingI32
-+        assert stderr_sink(spec.runtime) == StderrSink.Noop
-+        assert errno_provider(spec.runtime) == ErrnoProvider.FreestandingStub
++        assert spec.profile() == p
++        assert spec.env() == ParsedEnv.Elf
++        assert spec.default_cpu_flag() is Option.None
++        assert p.errno == ErrnoKind.FreestandingStub && p.errno_fn_name() == "__errno_location"
 +    }
 +    assert target_from_triple("riscv32-unknown-none-elf") == Option.Some(LlvmTarget.RiscV32Imac)
 +    assert target_from_triple("riscv32imc-none-elf") == Option.Some(LlvmTarget.RiscV32Imc)
@@ -437,7 +436,7 @@ index 0000000..c12ff53
 +    }
 +}
 diff --git a/compiler/llvm/llvm_unit_rt.blood b/compiler/llvm/llvm_unit_rt.blood
-index 8da34a5..60d8a4f 100644
+index 5f6d441b..d7bb871a 100644
 --- a/compiler/llvm/llvm_unit_rt.blood
 +++ b/compiler/llvm/llvm_unit_rt.blood
 @@ -360,6 +360,8 @@ priv fn write_unit_runtime(rt: RtInput, image: CrashImage) -> str fails { BodyGa
@@ -451,7 +450,7 @@ index 8da34a5..60d8a4f 100644
      }
 diff --git a/compiler/llvm/runtime/embedded.blood b/compiler/llvm/runtime/embedded.blood
 new file mode 100644
-index 0000000..0adf93a
+index 00000000..11467204
 --- /dev/null
 +++ b/compiler/llvm/runtime/embedded.blood
 @@ -0,0 +1,242 @@
@@ -493,7 +492,7 @@ index 0000000..0adf93a
 +    let profile = target_profile(target)
 +    let triple = profile.triple()
 +    let ir_triple = profile.llvm_triple()
-+    if !(target_from_name_or_triple(rt.target.trim()) is .Some(parsed) && parsed.target == target) {
++    if !(target_from_name_or_triple(rt.target.trim()) is .Some(parsed) && parsed.llvm_target() == target) {
 +        fail BodyGap { reason: "embedded runtime target ${triple} does not match RtInput target ${rt.target}" }
 +    }
 +    let layout = shard_layout(target)
@@ -698,7 +697,7 @@ index 0000000..0adf93a
 +    ])
 +}
 diff --git a/compiler/llvm/unit/export.blood b/compiler/llvm/unit/export.blood
-index 29410bb..b061cc4 100644
+index 796cecbe..a0b1339d 100644
 --- a/compiler/llvm/unit/export.blood
 +++ b/compiler/llvm/unit/export.blood
 @@ -1254,7 +1254,7 @@ priv fn emit_export_wrapper_plan_at(m: BirModule, mut e: Emit, target: LlvmTarge
