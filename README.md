@@ -11,12 +11,12 @@ Firmware runs without ESP-IDF or FreeRTOS (loaded by the board's existing ESP32-
 ## Packages
 
 - [`pac/esp32c6`](pac/esp32c6): Generated register constants for 17 ESP32-C6 peripherals, plus [`pac/esp32c6_gen.py`](pac/esp32c6_gen.py) for Espressif headers and SVD files.
-- [`hal/esp_hal`](hal/esp_hal): Bare-metal HAL with refinement-typed pins and DMA channels, linear `DmaTransfer` handles, GPIO, I2C, UART, timers, SPI2, GDMA, and a `SimBus` layer for host tests.
+- [`hal/esp_hal`](hal/esp_hal): Bare-metal HAL with refinement-typed pins and DMA channels, linear `DmaTransfer` and `Aes128Session` handles, GPIO, I2C, UART, timers, SPI2, GDMA, hardware AES-128 / raw RNG, and a `SimBus` layer for host tests.
 - [`net/blood_net`](net/blood_net): Pure-Blood, zero-heap TCP/IP, UDP, ICMP, ARP, and DHCP stack tested over an in-memory loopback device.
 - [`compiler/ir_pipeline`](compiler/ir_pipeline): Blood IR to RV32IMAC retargeter (`retarget_rv32.py`) with IRAM/Flash tiering, ABI checks, and `--wifi` builds.
 - [`compiler/rt`](compiler/rt): Startup assembly, linker script (`esp32c6.ld`), minimal freestanding runtime, and LTO-inlined MMIO/CSR intrinsics.
 - [`compiler/wifi_rt`](compiler/wifi_rt): Bare-metal Wi-Fi runtime and double-buffered QSPI Flash store wrapping Espressif's RF blobs behind a small preemptive RV32 scheduler.
-- [`tools/blood-esp`](tools/blood-esp): CLI for `doctor`, `build`, `flash`, `monitor`, `run`, `size`, and `asm`.
+- [`tools/blood-esp`](tools/blood-esp): CLI for `doctor`, `build`, `flash`, `monitor`, `run`, `size`, and `asm`. See [`docs/dripstone-sync.md`](docs/dripstone-sync.md) for the read-only Dripstone backport workflow (`tools/compare_dripstone.py`).
 
 ## Example
 
