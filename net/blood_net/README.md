@@ -11,7 +11,7 @@ Zero-heap, zero-`unsafe` Ethernet, IPv4, ICMP, UDP, DHCP, and TCP stack in pure 
 | `udp.blood` | UDP parser/builder and bounded RX/TX queues (`UDP_MAX_PAYLOAD = 512`). |
 | `dhcp.blood` | DHCPv4 server (16-client pool `.2..17`) and client (STA `DISCOVER -> OFFER -> REQUEST -> ACK` and renewal). |
 | `tcp.blood` | 4-slot RFC 793 TCP server with 2 KB RX / 8 KB TX rings per slot, RFC 6298 dynamic RTO + Karn's algorithm, TX DMA backpressure, and stateless RST. |
-| `stack.blood` | `NetStack` (~78 KB static memory, 0 heap allocations) wrapping all layers behind `NetStack.poll()` with fair round-robin multi-slot TX pacing. |
+| `stack.blood` | `NetStack` (~48.5 KB / 47.4 KiB static memory, 0 heap allocations) wrapping all layers behind `NetStack.poll()` with fair round-robin multi-slot TX pacing. |
 | `net_tests.blood` | Host tests over an in-memory loopback `FrameDev`. |
 
 `blood_net` makes no direct hardware or FFI calls. On ESP32-C6, wire `blood_net.FrameDev` to `compiler/wifi_rt/` (`wifi_rt_poll_rx`, `wifi_rt_send_tx`, `wifi_rt_now_ms`); on Linux, wire it to the loopback layer.

@@ -45,6 +45,21 @@ INTENTIONAL_RULES: tuple[IntentionalRule, ...] = (
         'exclusion: app-specific DHCP hostname "bloodcraft"',
     ),
     IntentionalRule(
+        "blood_net/dhcp.blood",
+        re.compile(r"DhcpServer\.new|DhcpClient\.disabled"),
+        "blood-esp: @inline small constructors to eliminate NetStack.new %sret shadow temporaries",
+    ),
+    IntentionalRule(
+        "blood_net/eth_arp.blood",
+        re.compile(r"ArpTable\.new"),
+        "blood-esp: @inline ArpTable.new to eliminate NetStack.new %sret shadow temporary",
+    ),
+    IntentionalRule(
+        "blood_net/tcp.blood",
+        re.compile(r"TcpConn\.empty"),
+        "blood-esp: @inline TcpConn.empty to eliminate 41 KB NetStack.new %sret shadow temporary",
+    ),
+    IntentionalRule(
         "blood_net/types.blood",
         re.compile(r"UDP_RX_SLOTS.*12|UDP_PORT_VOICE"),
         "exclusion: voice-sized UDP_RX_SLOTS=12 (+5 KB SRAM) / voice port",

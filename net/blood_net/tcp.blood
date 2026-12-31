@@ -121,6 +121,7 @@ pub struct TcpConn {
     pub tx_buf: [u8; 8192]
 }
 
+@inline
 pub fn TcpConn.empty() -> TcpConn {
     TcpConn {
         state: .Closed,

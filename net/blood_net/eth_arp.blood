@@ -140,6 +140,7 @@ pub struct ArpTable {
     pub entries: [ArpEntry; 16]
 }
 
+@inline
 pub fn ArpTable.new() -> ArpTable {
     ArpTable { entries: [ArpEntry.empty(); 16] }
 }
