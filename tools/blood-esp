@@ -10,6 +10,7 @@ Subcommands:
   run      Build + flash + monitor in one command
   size     Detailed Flash/IRAM/DRAM section breakdown via llvm-size
   asm      Inspect RV32IMAC disassembly of Blood functions via llvm-objdump
+  stack-check  Lightweight .stack_sizes stack-budget regression check
 """
 
 from __future__ import annotations
@@ -30,7 +31,9 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "compiler" / "ir_pipeline"))
+sys.path.insert(0, str(REPO_ROOT / "tools"))
 from retarget_rv32 import build_blood_esp32c6, find_blood_bin, find_esptool, find_rust_lld, parse_llvm_size  # noqa: E402
+from check_stack_budget import DEFAULT_BUDGET_PATH, run_stack_check  # noqa: E402
 
 
 def cmd_doctor(_args: argparse.Namespace) -> int:
@@ -45,6 +48,7 @@ def cmd_doctor(_args: argparse.Namespace) -> int:
         ("llc", shutil.which("llc")),
         ("llvm-size", shutil.which("llvm-size")),
         ("llvm-objdump", shutil.which("llvm-objdump")),
+        ("llvm-readelf", shutil.which("llvm-readelf")),
         ("rust-lld/ld.lld", None),
         ("esptool", None),
     ]
@@ -269,6 +273,19 @@ def cmd_asm(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_stack_check(args: argparse.Namespace) -> int:
+    return run_stack_check(
+        Path(args.elf_path),
+        example=args.example,
+        budget_file=Path(args.budget),
+        root=args.root,
+        max_peak=args.max_peak,
+        max_func=args.max_func,
+        isr_overlay_bytes=args.isr_overlay_bytes,
+        as_json=args.json,
+    )
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(prog="blood-esp", description="Bare-metal ESP32-C6 toolchain for Blood")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -325,6 +342,16 @@ def main() -> int:
     pa.add_argument("elf_path")
     pa.add_argument("--filter", default=None, help="Filter function names by substring")
 
+    psc = sub.add_parser("stack-check", help="Check RV32IMAC ELF against lightweight .stack_sizes budgets")
+    psc.add_argument("elf_path")
+    psc.add_argument("--example", default=None, help="Example profile name in tools/stack_budgets.json")
+    psc.add_argument("--budget", default=str(DEFAULT_BUDGET_PATH), help="Path to stack budgets JSON")
+    psc.add_argument("--root", default=None, help="Root entry symbol (default from budget or _start)")
+    psc.add_argument("--max-peak", type=int, default=None, help="Override max estimated peak stack bytes")
+    psc.add_argument("--max-func", type=int, default=None, help="Override max single-function frame bytes")
+    psc.add_argument("--isr-overlay-bytes", type=int, default=None, help="Additional ISR overlay reserve bytes")
+    psc.add_argument("--json", action="store_true", help="Emit JSON report")
+
     args = ap.parse_args()
     handlers = {
         "doctor": cmd_doctor,
@@ -334,6 +361,7 @@ def main() -> int:
         "run": cmd_run,
         "size": cmd_size,
         "asm": cmd_asm,
+        "stack-check": cmd_stack_check,
     }
     return handlers[args.cmd](args)
 

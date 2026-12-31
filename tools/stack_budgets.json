@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "notes": "Lightweight static stack-budget regression caps for blood-esp examples. All peaks are INCOMPLETE LOWER BOUNDS derived from .stack_sizes + direct RV32 calls; passing guards against regressions and does NOT prove a formal upper bound.",
+  "examples": {
+    "blinky": {
+      "root": "_start",
+      "max_peak_bytes": 512,
+      "max_func_frame_bytes": 512,
+      "check_linker_stack": true,
+      "isr_overlay_bytes": 0,
+      "max_indirect_calls": 0,
+      "max_cycles": 0
+    },
+    "linear_dma_sensor": {
+      "root": "_start",
+      "max_peak_bytes": 768,
+      "max_func_frame_bytes": 512,
+      "check_linker_stack": true,
+      "isr_overlay_bytes": 0,
+      "max_indirect_calls": 0,
+      "max_cycles": 0
+    },
+    "iram_hot_cold": {
+      "root": "_start",
+      "max_peak_bytes": 512,
+      "max_func_frame_bytes": 512,
+      "check_linker_stack": true,
+      "isr_overlay_bytes": 0,
+      "max_indirect_calls": 0,
+      "max_cycles": 0
+    },
+    "blood_liquid": {
+      "root": "_start",
+      "max_peak_bytes": 53248,
+      "max_func_frame_bytes": 49152,
+      "check_linker_stack": true,
+      "isr_overlay_bytes": 0,
+      "max_indirect_calls": 0,
+      "max_cycles": 0
+    },
+    "wifi_echo": {
+      "root": "_start",
+      "max_peak_bytes": 57344,
+      "max_func_frame_bytes": 50176,
+      "check_linker_stack": true,
+      "isr_overlay_bytes": 4096,
+      "notes": "Default --wifi-stack-kb 64 reserves 65,536 B main stack. Direct-call .stack_sizes estimate is ~49.7 KiB + 4 KiB conservative ISR reserve (<= 56 KiB cap, leaving >= 8 KiB headroom for unmodeled Wi-Fi blob indirect frames)."
+    }
+  }
+}

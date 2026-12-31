@@ -357,6 +357,10 @@ pub fn main() -> u8 {
         )
         assert "4200" not in trap_asm and "4201" not in trap_asm, f"esp_on_cpu_trap referenced Flash:\n{trap_asm}"
 
+        # Verify .stack_sizes metadata is emitted and non-empty (0 B Flash/SRAM overhead)
+        ss_out = subprocess.check_output(["llvm-readelf", "--stack-sizes", stats.elf_path], text=True)
+        assert "esp_app_main" in ss_out, f"Expected .stack_sizes metadata in {stats.elf_path}:\n{ss_out}"
+
         # Also compile and execute host runtime unit tests
         rt_test = repo_root / "compiler" / "rt" / "test_rt_host.c"
         rt_bin = Path(tmp) / "test_rt_host"

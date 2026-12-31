@@ -1618,6 +1618,7 @@ def build_blood_esp32c6(
             llc_opt,
             "--function-sections",
             "--data-sections",
+            "--stack-size-section",
             "--filetype=obj",
         ]
         # ESP32-C6 HP Core microarchitecture: align hot RV32C functions and loop headers
@@ -1643,7 +1644,7 @@ def build_blood_esp32c6(
             ):
                 run_cmd(
                     clang_wifi_base
-                    + ["-O2", "-ffunction-sections", "-fdata-sections", "-c", str(wifi_rt_dir / src_name), "-o", str(obj_path)]
+                    + ["-O2", "-ffunction-sections", "-fdata-sections", "-fstack-size-section", "-c", str(wifi_rt_dir / src_name), "-o", str(obj_path)]
                 )
 
             rom_scripts = [wifi_rt_dir / "rom" / rom_ld for rom_ld in WIFI_ROM_SCRIPTS]
