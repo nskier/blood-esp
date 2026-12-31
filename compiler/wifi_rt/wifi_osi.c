@@ -33,6 +33,7 @@ extern size_t strlen(const char *s);
 
 extern uint8_t _wifi_heap_start[];
 extern uint8_t _wifi_heap_end[];
+extern uint8_t _stack_top[];
 extern uint8_t __global_pointer$[];
 
 /* ============================================================================
@@ -174,6 +175,7 @@ _Static_assert(HEAP_HDR_SIZE >= _Alignof(max_align_t), "HEAP_HDR_SIZE must satis
 static HeapBlock *g_heap_head = NULL;
 static uint32_t g_heap_total = 0;
 static uint32_t g_heap_used = 0;
+static uint32_t g_heap_min_free = 0;
 
 static void heap_init(void) {
     uintptr_t start = ((uintptr_t)_wifi_heap_start + 15u) & ~(uintptr_t)15u;
@@ -181,6 +183,7 @@ static void heap_init(void) {
     if (end <= start + HEAP_HDR_SIZE * 2u) {
         g_heap_head = NULL;
         g_heap_total = 0;
+        g_heap_min_free = 0;
         return;
     }
     uint32_t total = (uint32_t)(end - start);
@@ -191,6 +194,7 @@ static void heap_init(void) {
     g_heap_head->magic = HEAP_MAGIC_FREE;
     g_heap_total = total;
     g_heap_used = 0;
+    g_heap_min_free = total;
 }
 
 WIFI_RT_IRAM void *rtos_malloc(size_t size) {
@@ -220,6 +224,10 @@ WIFI_RT_IRAM void *rtos_malloc(size_t size) {
                 blk->payload_cap = 0u;
                 blk->magic = HEAP_MAGIC_NORMAL;
                 g_heap_used += bsz;
+            }
+            uint32_t free_now = (g_heap_total > g_heap_used) ? (g_heap_total - g_heap_used) : 0u;
+            if (free_now < g_heap_min_free) {
+                g_heap_min_free = free_now;
             }
             rtos_crit_exit(crit);
             return (void *)((uint8_t *)blk + HEAP_HDR_SIZE);
@@ -351,6 +359,25 @@ WIFI_RT_IRAM uint32_t rtos_free_heap_bytes(void) {
 
 WIFI_RT_IRAM uint32_t wifi_rt_free_heap(void) {
     return rtos_free_heap_bytes();
+}
+
+WIFI_RT_FLASH uint32_t wifi_rt_min_free_heap(void) {
+    return g_heap_min_free;
+}
+
+WIFI_RT_FLASH uint32_t wifi_rt_main_stack_size(void) {
+    uintptr_t lo = (uintptr_t)_wifi_heap_end;
+    uintptr_t hi = (uintptr_t)_stack_top;
+    return (hi > lo) ? (uint32_t)(hi - lo) : 0u;
+}
+
+WIFI_RT_FLASH uint32_t wifi_rt_main_stack_high_water(void) {
+    const uint32_t *p = (const uint32_t *)(uintptr_t)_wifi_heap_end;
+    const uint32_t *end = (const uint32_t *)(uintptr_t)_stack_top;
+    while (p < end && *p == 0xA5A5A5A5u) {
+        p++;
+    }
+    return (uint32_t)((uintptr_t)end - (uintptr_t)p);
 }
 
 /* Standard C malloc family backed by our real Wi-Fi heap */

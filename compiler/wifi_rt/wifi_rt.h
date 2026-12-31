@@ -74,6 +74,15 @@ uint32_t wifi_rt_status(void);
 /* Query free bytes remaining in Wi-Fi blob heap (Blood itself uses 0 heap!). */
 uint32_t wifi_rt_free_heap(void);
 
+/* Query minimum free Wi-Fi heap bytes ever observed since boot. */
+uint32_t wifi_rt_min_free_heap(void);
+
+/* Query configured main-stack reservation (`_stack_top - _wifi_heap_end`) in bytes. */
+uint32_t wifi_rt_main_stack_size(void);
+
+/* Scan 0xA5A5A5A5 boot paint from `_wifi_heap_end` upward to measure runtime peak main-stack usage. */
+uint32_t wifi_rt_main_stack_high_water(void);
+
 /* Monotonic milliseconds since boot (driven by 16 MHz SYSTIMER). */
 uint64_t wifi_rt_now_ms(void);
 

@@ -1,9 +1,10 @@
 namespace wifi_echo
 
-// Bare-metal ESP32-C6 Wi-Fi SoftAP / STA TCP Echo Server (RFC 862, port 7)
+// Bare-metal ESP32-C6 Wi-Fi SoftAP / STA TCP+UDP Echo Server (RFC 862, port 7)
 //   - Zero `unsafe`, zero heap allocations (`__blood_heap_allocs == 0`)
-//   - Pure-Blood ARP + ICMP ping + DHCPv4 server/client + TCP via `blood_net.NetStack`
+//   - Pure-Blood ARP + ICMP ping + DHCPv4 server/client + TCP + UDP via `blood_net.NetStack`
 //   - Crash-safe A/B QSPI Flash boot counter smoke test via `esp_flash_load`/`save`
+//   - Runtime main-stack high-water mark & Wi-Fi heap telemetry via `wifi_rt`
 
 priv const AP_CHANNEL: u32 = 6
 priv const ECHO_PORT: u16 = 7
@@ -18,6 +19,9 @@ pub shareable extern service RawWifi {
     fn get_mac(@ptr mut mac6: [u8]) -> () = "wifi_rt_get_mac"
     fn status() -> u32 = "wifi_rt_status"
     fn free_heap() -> u32 = "wifi_rt_free_heap"
+    fn min_free_heap() -> u32 = "wifi_rt_min_free_heap"
+    fn main_stack_size() -> u32 = "wifi_rt_main_stack_size"
+    fn main_stack_high_water() -> u32 = "wifi_rt_main_stack_high_water"
     fn now_ms() -> u64 = "wifi_rt_now_ms"
     fn yield_ms(delay_ms: u32) -> () = "wifi_rt_yield"
     fn blood_heap_allocs() -> u32 = "wifi_rt_blood_heap_allocs"
@@ -92,10 +96,10 @@ pub fn boot_counter_next(mut rec: [u8; 8], valid_bytes: i32) -> u32 {
     next
 }
 
-/// Echo buffered TCP RX bytes back into TX across all connection slots (zero heap).
+/// Echo buffered TCP RX bytes and UDP port-7 datagrams back into TX across all slots (zero heap).
 @budget(max_heap_allocs: 0) @overflow(wrap)
 pub fn echo_pump(mut net: blood_net.NetStack) -> u32 {
-    let scratch: [u8; 256] = [0u8; 256]
+    let scratch: [u8; 512] = [0u8; 512]
     let echoed: u32 = 0
     for slot in 0..blood_net.MAX_CONNS {
         let _ = blood_net.NetStack.take_accepted(mut net, slot)
@@ -116,6 +120,20 @@ pub fn echo_pump(mut net: blood_net.NetStack) -> u32 {
             blood_net.NetStack.close_conn(mut net, slot)
         }
     }
+    while blood_net.NetStack.udp_rx_available(net) > 0 {
+        let dg = blood_net.NetStack.udp_recv(mut net, mut scratch, 512)
+        if dg.ok {
+            let _ = blood_net.NetStack.udp_send(
+                mut net,
+                dg.src_ip,
+                dg.src_port,
+                ECHO_PORT,
+                scratch,
+                dg.len,
+            )
+            echoed += dg.len
+        }
+    }
     echoed
 }
 
@@ -133,6 +151,10 @@ pub fn main() -> u8 {
         RawWifi.print_u32(boots)
         uart_str(" SAVE_OK=")
         RawWifi.print_u32(if save_rc == 0 { 1 } else { 0 })
+        uart_str(" PRE_WIFI_HEAP=")
+        RawWifi.print_u32(RawWifi.free_heap())
+        uart_str(" STACK_CAP=")
+        RawWifi.print_u32(RawWifi.main_stack_size())
         uart_str("\n")
 
         // 2. Start bare-metal Wi-Fi SoftAP (default) or STA (when built with BLOOD_WIFI_STA_MODE)
@@ -142,11 +164,23 @@ pub fn main() -> u8 {
             RawWifi.flush()
             return 1
         }
+        uart_str("POST_WIFI_HEAP=")
+        RawWifi.print_u32(RawWifi.free_heap())
+        uart_str(" POST_WIFI_STACK_PEAK=")
+        RawWifi.print_u32(RawWifi.main_stack_high_water())
+        uart_str("\n")
 
         let mac_raw: [u8; 6] = [0u8; 6]
         RawWifi.get_mac(mut mac_raw)
         let mac = blood_net.MacAddr { b: mac_raw }
         let net = blood_net.NetStack.new(mac, AP_IP, ECHO_PORT)
+        net.set_udp_port(ECHO_PORT)
+        uart_str("POST_NET_HEAP=")
+        RawWifi.print_u32(RawWifi.free_heap())
+        uart_str(" POST_NET_STACK_PEAK=")
+        RawWifi.print_u32(RawWifi.main_stack_high_water())
+        uart_str("\n")
+
         let sta_mode = RawWifi.is_sta_mode() != 0
         if sta_mode {
             net.enable_dhcp_client()
@@ -176,6 +210,12 @@ pub fn main() -> u8 {
                 RawWifi.print_u32(RawWifi.blood_heap_allocs())
                 uart_str(" WIFI_HEAP=")
                 RawWifi.print_u32(RawWifi.free_heap())
+                uart_str(" MIN_HEAP=")
+                RawWifi.print_u32(RawWifi.min_free_heap())
+                uart_str(" STACK_PEAK=")
+                RawWifi.print_u32(RawWifi.main_stack_high_water())
+                uart_str("/")
+                RawWifi.print_u32(RawWifi.main_stack_size())
                 uart_str("\n")
                 RawWifi.flush()
             }
@@ -191,6 +231,14 @@ pub fn main() -> u8 {
                 RawWifi.print_u32(net.stats.pings_replied)
                 uart_str(" echoed=")
                 RawWifi.print_u32(total_echoed)
+                uart_str(" heap=")
+                RawWifi.print_u32(RawWifi.free_heap())
+                uart_str(" min_heap=")
+                RawWifi.print_u32(RawWifi.min_free_heap())
+                uart_str(" stack_peak=")
+                RawWifi.print_u32(RawWifi.main_stack_high_water())
+                uart_str("/")
+                RawWifi.print_u32(RawWifi.main_stack_size())
                 uart_str(" HEAP_ALLOCS=")
                 RawWifi.print_u32(RawWifi.blood_heap_allocs())
                 uart_str("\n")
@@ -215,6 +263,7 @@ priv fn run_echo_smoke_zero_heap() -> u32 {
     provide { blood_net.NullFrameDev } {
         let mac = blood_net.MacAddr.new(0x02, 0xB1, 0x00, 0xD0, 0x00, 0x07)
         let net = blood_net.NetStack.new(mac, AP_IP, ECHO_PORT)
+        net.set_udp_port(ECHO_PORT)
         let _ = net.poll()
         let echoed = echo_pump(mut net)
         if b1 == 1 && b2 == 2 && b3 == 1 && net.has_ip() && echoed == 0 { 1 } else { 0 }

@@ -90,6 +90,16 @@ _start:
     addi t0, t0, 4
     j 1b
 2:
+    /* Paint main stack [_wifi_heap_end .. _stack_top) with 0xA5A5A5A5 for runtime high-water tracking */
+    la t0, _wifi_heap_end
+    la t1, _stack_top
+    li t2, 0xA5A5A5A5
+4:
+    bgeu t0, t1, 5f
+    sw t2, 0(t0)
+    addi t0, t0, 4
+    j 4b
+5:
     /* Run early hardware init (APM disable, WDT disable, ROM syscalls, 160MHz PLL, CSR cycle cnt) */
     call wifi_hw_early_init
 
