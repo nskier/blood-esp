@@ -1,0 +1,383 @@
+namespace esp_hal.crypto
+
+// Pure-Blood, zero-`unsafe`, zero-heap ESP32-C6 Hardware AES-128 & Raw RNG Driver.
+//
+// Drives the ESP32-C6 hardware AES-128 accelerator (`DR_REG_AES_BASE = 0x6008_8000`)
+// and LPPERI RNG data register (`LPPERI_RNG_DATA_REG = 0x600B_2808`) exclusively via
+// the `esp_hal.EspBus` capability.
+//
+// Register layout & byte ordering verified against Espressif ESP-IDF ESP32-C6
+// `aes_reg.h`, `pcr_reg.h`, `lpperi_reg.h`, and `aes_ll.h`:
+//   - CPU (typical) mode: `AES_DMA_ENABLE_REG = 0`, `AES_ENDIAN_REG = 0`.
+//   - `AES_KEY_0..3` and `AES_TEXT_IN_0..3` / `AES_TEXT_OUT_0..3` pack 4 bytes
+//     per 32-bit word in native RV32 little-endian order (`b[0] | b[1]<<8 | ...`).
+//   - `PCR_DS_CONF_REG.DS_RST_EN` must be cleared alongside `PCR_AES_RST_EN`,
+//     otherwise the ESP32-C6 Digital Signature module holds AES in reset.
+//
+// Safety & scope notes:
+//   - Hardware AES timeout is reported explicitly via `CryptoError.AesTimeout`
+//     (never silently returns stale `TEXT_OUT` registers).
+//   - Active AES key sessions use a `linear struct Aes128Session` that forces
+//     callers to call `aes128_close(move session)`, zeroing `KEY_0..KEY_7` and
+//     `TEXT_IN_0..TEXT_IN_3` on exit. Like `esp_hal.dma.DmaTransfer`, this enforces
+//     single-threaded lifecycle cleanup rather than interrupt/multi-task locking;
+//     callers sharing the single hardware AES block across ISRs or tasks must
+//     serialize access externally.
+//   - `rng_read_raw_u32()` reads `LPPERI_RNG_DATA_REG` directly and is NOT a
+//     standalone cryptographic TRNG: per Espressif's ESP32-C6 TRM and `esp_random.h`,
+//     `LPPERI_RNG_DATA_REG` produces pseudo-random output unless Wi-Fi/BLE/802.15.4
+//     RF or SAR-ADC entropy is actively enabled AND consecutive reads are rate-limited
+//     (ESP-IDF limits reads to 15-75 kHz). Do not use raw reads directly for keys or
+//     AES-GCM nonces without verified hardware entropy and rate limiting.
+//   - Hardware SHA-256 hashing is intentionally omitted until full block padding,
+//     endianness, and digest extraction are implemented and verified on silicon.
+
+/// Hardware crypto peripheral error.
+@derive(Copy, Eq)
+pub enum CryptoError {
+    /// `aes_init()` has not enabled the AES clock or released AES/DS reset.
+    AesNotInitialized
+    /// Hardware AES did not return to `STATE_IDLE` within `AES_IDLE_MAX_SPINS`.
+    AesTimeout
+    /// Caller supplied a byte length exceeding input or output slice bounds.
+    InvalidLength
+    /// `LPPERI_CLK_EN_REG.RNG_CK_EN` is clear; call `rng_init()` first.
+    RngClockDisabled
+}
+
+/// Linear handle representing an active ESP32-C6 AES-128 hardware key session.
+///
+/// Blood's `linear struct` enforces at compile time (`linear_not_consumed`) that
+/// every control-flow path consumes the session via `aes128_close(move session)`,
+/// wiping the hardware key and input registers (`KEY_0..7`, `TEXT_IN_0..3`).
+pub linear struct Aes128Session {
+    priv decrypt: bool
+}
+
+/// True if this session was opened in decryption mode (`MODE_DE_128`).
+@inline
+pub fn Aes128Session.is_decrypt(s: Aes128Session) -> bool {
+    s.decrypt
+}
+
+priv const AES_IDLE_MAX_SPINS: u32 = 10_000
+
+@inline @overflow(wrap)
+priv fn pack_le32(b: [u8; 16], off: u64) -> u32 {
+    b[off].to_u32()
+        | (b[off + 1].to_u32() << 8)
+        | (b[off + 2].to_u32() << 16)
+        | (b[off + 3].to_u32() << 24)
+}
+
+@inline @overflow(wrap)
+priv fn unpack_le32(w: u32, mut out: [u8; 16], off: u64) -> () {
+    out[off] = (w & 0xFF).to_u8()
+    out[off + 1] = ((w >> 8) & 0xFF).to_u8()
+    out[off + 2] = ((w >> 16) & 0xFF).to_u8()
+    out[off + 3] = ((w >> 24) & 0xFF).to_u8()
+}
+
+@inline @overflow(wrap)
+priv fn ctr_inc32(mut ctr: [u8; 16]) -> () {
+    let c: u32 = (ctr[12].to_u32() << 24)
+        | (ctr[13].to_u32() << 16)
+        | (ctr[14].to_u32() << 8)
+        | ctr[15].to_u32()
+    let next: u32 = c + 1u32
+    ctr[12] = ((next >> 24) & 0xFF).to_u8()
+    ctr[13] = ((next >> 16) & 0xFF).to_u8()
+    ctr[14] = ((next >> 8) & 0xFF).to_u8()
+    ctr[15] = (next & 0xFF).to_u8()
+}
+
+priv fn wait_aes_idle() -> () needs { esp_hal.EspBus } fails { CryptoError } {
+    let idle = loop (spins: u32 = 0) {
+        let st = esp_hal.EspBus.read32(esp_hal.regs.aes.STATE_REG) & esp_hal.regs.aes.STATE_M
+        if st == esp_hal.regs.aes.STATE_IDLE {
+            break true
+        }
+        if spins >= AES_IDLE_MAX_SPINS {
+            break false
+        }
+        continue(spins + 1)
+    }
+    if !idle {
+        fail .AesTimeout {}
+    }
+}
+
+priv fn check_aes_ready() -> () needs { esp_hal.EspBus } fails { CryptoError } {
+    let aes_pcr = esp_hal.EspBus.read32(esp_hal.regs.pcr.AES_CONF_REG)
+    let ds_pcr = esp_hal.EspBus.read32(esp_hal.regs.pcr.DS_CONF_REG)
+    if (aes_pcr & esp_hal.regs.pcr.AES_CLK_EN) == 0
+        || (aes_pcr & esp_hal.regs.pcr.AES_RST_EN) != 0
+        || (ds_pcr & esp_hal.regs.pcr.DS_RST_EN) != 0
+    {
+        fail .AesNotInitialized {}
+    }
+    wait_aes_idle()?
+}
+
+/// Zero all hardware AES key (`KEY_0..KEY_7`) and input (`TEXT_IN_0..TEXT_IN_3`) registers.
+pub fn aes128_clear_keys() -> () needs { esp_hal.EspBus } {
+    esp_hal.EspBus.write32(esp_hal.regs.aes.KEY_0_REG, 0)
+    esp_hal.EspBus.write32(esp_hal.regs.aes.KEY_1_REG, 0)
+    esp_hal.EspBus.write32(esp_hal.regs.aes.KEY_2_REG, 0)
+    esp_hal.EspBus.write32(esp_hal.regs.aes.KEY_3_REG, 0)
+    esp_hal.EspBus.write32(esp_hal.regs.aes.KEY_4_REG, 0)
+    esp_hal.EspBus.write32(esp_hal.regs.aes.KEY_5_REG, 0)
+    esp_hal.EspBus.write32(esp_hal.regs.aes.KEY_6_REG, 0)
+    esp_hal.EspBus.write32(esp_hal.regs.aes.KEY_7_REG, 0)
+    esp_hal.EspBus.write32(esp_hal.regs.aes.TEXT_IN_0_REG, 0)
+    esp_hal.EspBus.write32(esp_hal.regs.aes.TEXT_IN_1_REG, 0)
+    esp_hal.EspBus.write32(esp_hal.regs.aes.TEXT_IN_2_REG, 0)
+    esp_hal.EspBus.write32(esp_hal.regs.aes.TEXT_IN_3_REG, 0)
+    esp_hal.EspBus.fence()
+}
+
+/// Enable the ESP32-C6 hardware AES peripheral clock, pulse its reset, release the
+/// shared Digital Signature reset line, configure CPU (typical) mode, and clear key regs.
+pub fn aes_init() -> () needs { esp_hal.EspBus } {
+    esp_hal.mmio.set_bits(esp_hal.regs.pcr.AES_CONF_REG, esp_hal.regs.pcr.AES_CLK_EN)
+    esp_hal.mmio.set_bits(esp_hal.regs.pcr.AES_CONF_REG, esp_hal.regs.pcr.AES_RST_EN)
+    esp_hal.mmio.clear_bits(esp_hal.regs.pcr.AES_CONF_REG, esp_hal.regs.pcr.AES_RST_EN)
+    // ESP32-C6 hardware requirement (`aes_ll_reset_register`): clear DS reset or AES stays held in reset.
+    esp_hal.mmio.clear_bits(esp_hal.regs.pcr.DS_CONF_REG, esp_hal.regs.pcr.DS_RST_EN)
+    esp_hal.EspBus.write32(esp_hal.regs.aes.DMA_ENABLE_REG, 0)
+    esp_hal.EspBus.write32(esp_hal.regs.aes.ENDIAN_REG, 0)
+    aes128_clear_keys()
+}
+
+@overflow(wrap)
+priv fn aes128_open_mode(key: [u8; 16], mode: u32, decrypt: bool) -> Aes128Session
+    needs { esp_hal.EspBus }
+    fails { CryptoError }
+{
+    check_aes_ready()?
+    esp_hal.EspBus.write32(esp_hal.regs.aes.DMA_ENABLE_REG, 0)
+    esp_hal.EspBus.write32(esp_hal.regs.aes.ENDIAN_REG, 0)
+    esp_hal.EspBus.write32(esp_hal.regs.aes.MODE_REG, mode)
+    esp_hal.EspBus.write32(esp_hal.regs.aes.KEY_0_REG, pack_le32(key, 0))
+    esp_hal.EspBus.write32(esp_hal.regs.aes.KEY_1_REG, pack_le32(key, 4))
+    esp_hal.EspBus.write32(esp_hal.regs.aes.KEY_2_REG, pack_le32(key, 8))
+    esp_hal.EspBus.write32(esp_hal.regs.aes.KEY_3_REG, pack_le32(key, 12))
+    esp_hal.EspBus.write32(esp_hal.regs.aes.KEY_4_REG, 0)
+    esp_hal.EspBus.write32(esp_hal.regs.aes.KEY_5_REG, 0)
+    esp_hal.EspBus.write32(esp_hal.regs.aes.KEY_6_REG, 0)
+    esp_hal.EspBus.write32(esp_hal.regs.aes.KEY_7_REG, 0)
+    Aes128Session { decrypt }
+}
+
+/// Load a 128-bit AES encryption key into `AES_KEY_0..3` and return a linear session handle.
+/// Callers MUST close the handle with `aes128_close(move session)` to wipe hardware key registers.
+pub fn aes128_open_encrypt(key: [u8; 16]) -> Aes128Session
+    needs { esp_hal.EspBus }
+    fails { CryptoError }
+{
+    aes128_open_mode(key, esp_hal.regs.aes.MODE_EN_128, false)?
+}
+
+/// Load a 128-bit AES decryption key into `AES_KEY_0..3` and return a linear session handle.
+/// Callers MUST close the handle with `aes128_close(move session)` to wipe hardware key registers.
+pub fn aes128_open_decrypt(key: [u8; 16]) -> Aes128Session
+    needs { esp_hal.EspBus }
+    fails { CryptoError }
+{
+    aes128_open_mode(key, esp_hal.regs.aes.MODE_DE_128, true)?
+}
+
+/// Transform one 16-byte block under an open `Aes128Session`.
+/// Fails with `CryptoError.AesTimeout` if `AES_STATE_REG` does not return to `STATE_IDLE`
+/// within `AES_IDLE_MAX_SPINS` (never returns stale `TEXT_OUT`).
+@overflow(wrap)
+pub fn aes128_transform_block(_session: Aes128Session, inp: [u8; 16]) -> [u8; 16]
+    needs { esp_hal.EspBus }
+    fails { CryptoError }
+{
+    esp_hal.EspBus.write32(esp_hal.regs.aes.TEXT_IN_0_REG, pack_le32(inp, 0))
+    esp_hal.EspBus.write32(esp_hal.regs.aes.TEXT_IN_1_REG, pack_le32(inp, 4))
+    esp_hal.EspBus.write32(esp_hal.regs.aes.TEXT_IN_2_REG, pack_le32(inp, 8))
+    esp_hal.EspBus.write32(esp_hal.regs.aes.TEXT_IN_3_REG, pack_le32(inp, 12))
+    esp_hal.EspBus.write32(esp_hal.regs.aes.TRIGGER_REG, esp_hal.regs.aes.TRIGGER)
+
+    wait_aes_idle()?
+
+    let out: [u8; 16] = [0u8; 16]
+    unpack_le32(esp_hal.EspBus.read32(esp_hal.regs.aes.TEXT_OUT_0_REG), mut out, 0)
+    unpack_le32(esp_hal.EspBus.read32(esp_hal.regs.aes.TEXT_OUT_1_REG), mut out, 4)
+    unpack_le32(esp_hal.EspBus.read32(esp_hal.regs.aes.TEXT_OUT_2_REG), mut out, 8)
+    unpack_le32(esp_hal.EspBus.read32(esp_hal.regs.aes.TEXT_OUT_3_REG), mut out, 12)
+    out
+}
+
+/// Close an active `Aes128Session`, wiping `KEY_0..KEY_7` and `TEXT_IN_0..TEXT_IN_3`.
+pub fn aes128_close(move session: Aes128Session) -> () needs { esp_hal.EspBus } {
+    aes128_clear_keys()
+    let Aes128Session { decrypt: _ } = session
+}
+
+/// One-shot hardware AES-128 block encryption. Always wipes key registers on success or error.
+pub fn aes128_encrypt_block(key: [u8; 16], inp: [u8; 16]) -> [u8; 16]
+    needs { esp_hal.EspBus }
+    fails { CryptoError }
+{
+    let session = aes128_open_encrypt(key)?
+    let res = try {
+        aes128_transform_block(session, inp)?
+    } catch {
+        err => {
+            aes128_close(move session)
+            fail err
+        }
+    }
+    aes128_close(move session)
+    res
+}
+
+/// One-shot hardware AES-128 block decryption. Always wipes key registers on success or error.
+pub fn aes128_decrypt_block(key: [u8; 16], inp: [u8; 16]) -> [u8; 16]
+    needs { esp_hal.EspBus }
+    fails { CryptoError }
+{
+    let session = aes128_open_decrypt(key)?
+    let res = try {
+        aes128_transform_block(session, inp)?
+    } catch {
+        err => {
+            aes128_close(move session)
+            fail err
+        }
+    }
+    aes128_close(move session)
+    res
+}
+
+/// Hardware AES-128-CTR (`inc32` on bytes `12..16`) stream XOR.
+/// Loads `key` once for all blocks and always wipes hardware key registers before returning.
+@overflow(wrap)
+pub fn aes128_ctr_xor(
+    key: [u8; 16],
+    icb: [u8; 16],
+    inp: [u8],
+    len: u64,
+    mut out: [u8],
+) -> () needs { esp_hal.EspBus } fails { CryptoError } {
+    if len > inp.len() || len > out.len() {
+        fail .InvalidLength {}
+    }
+    if len == 0 {
+        return
+    }
+    let session = aes128_open_encrypt(key)?
+    let cb = icb
+    let off: u64 = 0
+    while off < len {
+        let ks = try {
+            aes128_transform_block(session, cb)?
+        } catch {
+            err => {
+                aes128_close(move session)
+                fail err
+            }
+        }
+        let rem = len - off
+        let chunk = if rem >= 16u64 { 16u64 } else { rem }
+        for i in 0..chunk {
+            out[off + i] = inp[off + i] ^ ks[i]
+        }
+        ctr_inc32(mut cb)
+        off += chunk
+    }
+    aes128_close(move session)
+}
+
+/// NIST FIPS 197 Appendix B AES-128 hardware self-test:
+///   key = 000102030405060708090a0b0c0d0e0f
+///   pt  = 00112233445566778899aabbccddeeff
+///   ct  = 69c4e0d86a7b0430d8cdb78070b4c55a
+/// Wipes key registers before returning and propagates `CryptoError` on uninitialized/timeout.
+pub fn aes128_self_test() -> bool needs { esp_hal.EspBus } fails { CryptoError } {
+    let key: [u8; 16] = [
+        0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+        0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F,
+    ]
+    let pt: [u8; 16] = [
+        0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77,
+        0x88, 0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF,
+    ]
+    let exp: [u8; 16] = [
+        0x69, 0xC4, 0xE0, 0xD8, 0x6A, 0x7B, 0x04, 0x30,
+        0xD8, 0xCD, 0xB7, 0x80, 0x70, 0xB4, 0xC5, 0x5A,
+    ]
+    let got = aes128_encrypt_block(key, pt)?
+    for i in 0..16u64 {
+        if got[i] != exp[i] {
+            return false
+        }
+    }
+    true
+}
+
+/// Enable the LPPERI RNG peripheral register clock (`LPPERI_CLK_EN_REG.RNG_CK_EN`).
+///
+/// Note: enabling this clock only powers the RNG register interface; true hardware
+/// entropy still requires an active RF subsystem (Wi-Fi/BLE/802.15.4) or SAR-ADC
+/// entropy source configured per the ESP32-C6 TRM.
+pub fn rng_init() -> () needs { esp_hal.EspBus } {
+    esp_hal.mmio.set_bits(esp_hal.regs.lpperi.CLK_EN_REG, esp_hal.regs.lpperi.RNG_CK_EN)
+}
+
+/// Read one raw 32-bit word from `LPPERI_RNG_DATA_REG` (`0x600B_2808`).
+///
+/// Fails with `CryptoError.RngClockDisabled` if `rng_init()` has not enabled `RNG_CK_EN`.
+///
+/// WARNING — NOT A STANDALONE TRNG: when neither RF (Wi-Fi/BLE/802.15.4) nor SAR-ADC
+/// entropy is enabled, ESP32-C6 hardware returns pseudo-random data only. Even when an
+/// entropy source is active, callers requiring cryptographic randomness must rate-limit
+/// consecutive reads (ESP-IDF limits `esp_random()` to 15-75 kHz).
+pub fn rng_read_raw_u32() -> u32 needs { esp_hal.EspBus } fails { CryptoError } {
+    let clk = esp_hal.EspBus.read32(esp_hal.regs.lpperi.CLK_EN_REG)
+    if (clk & esp_hal.regs.lpperi.RNG_CK_EN) == 0 {
+        fail .RngClockDisabled {}
+    }
+    esp_hal.EspBus.read32(esp_hal.regs.lpperi.RNG_DATA_REG)
+}
+
+/// Freestanding IR smoke-test export exercising hardware AES-128 & raw RNG over `esp_hal.Hardware`
+/// (used to verify `blood build esp_hal.crypto.crypto_ir_smoke --release --emit ir --target wasm32-unknown-unknown`).
+@export("esp_hal_crypto_ir_smoke")
+pub fn crypto_ir_smoke() -> u8 {
+    provide { esp_hal.Hardware } {
+        aes_init()
+        rng_init()
+        let key: [u8; 16] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+        let icb: [u8; 16] = [0u8; 16]
+        let inp: [u8; 16] = [0x5Au8; 16]
+        let out: [u8; 16] = [0u8; 16]
+        let acc: u32 = try {
+            let st: u32 = if aes128_self_test()? { 1 } else { 0 }
+            aes128_ctr_xor(key, icb, inp, 16, mut out)?
+            let r = rng_read_raw_u32()?
+            st.wrapping_add(r).wrapping_add(out[0].to_u32())
+        } catch {
+            CryptoError.AesNotInitialized {}
+            | CryptoError.AesTimeout {}
+            | CryptoError.InvalidLength {}
+            | CryptoError.RngClockDisabled {} => 0u32
+        }
+        (acc & 0xFF).to_u8()
+    }
+}
+
+test "ctr_inc32 increments bytes 12..16 big-endian with 32-bit wraparound" {
+    let cb: [u8; 16] = [
+        0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80,
+        0x90, 0xA0, 0xB0, 0xC0, 0xFF, 0xFF, 0xFF, 0xFF,
+    ]
+    ctr_inc32(mut cb)
+    assert cb[0] == 0x10 && cb[11] == 0xC0
+    assert cb[12] == 0x00 && cb[13] == 0x00 && cb[14] == 0x00 && cb[15] == 0x00
+    ctr_inc32(mut cb)
+    assert cb[12] == 0x00 && cb[13] == 0x00 && cb[14] == 0x00 && cb[15] == 0x01
+}

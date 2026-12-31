@@ -120,3 +120,88 @@ pub const CLKCNT_H_V: u32 = 0x0000_003F
 pub const CLKCNT_H_S: u32 = 6
 pub const CLKCNT_L_V: u32 = 0x0000_003F
 pub const CLKCNT_L_S: u32 = 0
+
+namespace esp_hal.regs.pcr
+
+pub const BASE: u32 = 0x6009_6000
+pub const AES_CONF_REG: u32 = 0x6009_60C8
+pub const AES_CLK_EN: u32 = 0x0000_0001
+pub const AES_RST_EN: u32 = 0x0000_0002
+pub const SHA_CONF_REG: u32 = 0x6009_60CC
+pub const SHA_CLK_EN: u32 = 0x0000_0001
+pub const SHA_RST_EN: u32 = 0x0000_0002
+pub const DS_CONF_REG: u32 = 0x6009_60E0
+pub const DS_CLK_EN: u32 = 0x0000_0001
+pub const DS_RST_EN: u32 = 0x0000_0002
+pub const HMAC_CONF_REG: u32 = 0x6009_60E4
+pub const HMAC_CLK_EN: u32 = 0x0000_0001
+pub const HMAC_RST_EN: u32 = 0x0000_0002
+
+namespace esp_hal.regs.aes
+
+pub const BASE: u32 = 0x6008_8000
+pub const KEY_0_REG: u32 = 0x6008_8000
+pub const KEY_1_REG: u32 = 0x6008_8004
+pub const KEY_2_REG: u32 = 0x6008_8008
+pub const KEY_3_REG: u32 = 0x6008_800C
+pub const KEY_4_REG: u32 = 0x6008_8010
+pub const KEY_5_REG: u32 = 0x6008_8014
+pub const KEY_6_REG: u32 = 0x6008_8018
+pub const KEY_7_REG: u32 = 0x6008_801C
+pub const TEXT_IN_0_REG: u32 = 0x6008_8020
+pub const TEXT_IN_1_REG: u32 = 0x6008_8024
+pub const TEXT_IN_2_REG: u32 = 0x6008_8028
+pub const TEXT_IN_3_REG: u32 = 0x6008_802C
+pub const TEXT_OUT_0_REG: u32 = 0x6008_8030
+pub const TEXT_OUT_1_REG: u32 = 0x6008_8034
+pub const TEXT_OUT_2_REG: u32 = 0x6008_8038
+pub const TEXT_OUT_3_REG: u32 = 0x6008_803C
+pub const MODE_REG: u32 = 0x6008_8040
+pub const ENDIAN_REG: u32 = 0x6008_8044
+pub const TRIGGER_REG: u32 = 0x6008_8048
+pub const STATE_REG: u32 = 0x6008_804C
+pub const IV_MEM: u32 = 0x6008_8050
+pub const H_MEM: u32 = 0x6008_8060
+pub const J0_MEM: u32 = 0x6008_8070
+pub const T0_MEM: u32 = 0x6008_8080
+pub const DMA_ENABLE_REG: u32 = 0x6008_8090
+pub const BLOCK_MODE_REG: u32 = 0x6008_8094
+pub const BLOCK_NUM_REG: u32 = 0x6008_8098
+pub const INC_SEL_REG: u32 = 0x6008_809C
+pub const DMA_EXIT_REG: u32 = 0x6008_80B8
+pub const MODE_EN_128: u32 = 0
+pub const MODE_EN_256: u32 = 2
+pub const MODE_DE_128: u32 = 4
+pub const MODE_DE_256: u32 = 6
+pub const TRIGGER: u32 = 0x0000_0001
+pub const STATE_M: u32 = 0x0000_0003
+pub const STATE_IDLE: u32 = 0
+pub const STATE_BUSY: u32 = 1
+pub const STATE_DONE: u32 = 2
+pub const DMA_ENABLE: u32 = 0x0000_0001
+
+namespace esp_hal.regs.sha
+
+pub const BASE: u32 = 0x6008_9000
+pub const MODE_REG: u32 = 0x6008_9000
+pub const T_STRING_REG: u32 = 0x6008_9004
+pub const T_LENGTH_REG: u32 = 0x6008_9008
+pub const DMA_BLOCK_NUM_REG: u32 = 0x6008_900C
+pub const START_REG: u32 = 0x6008_9010
+pub const CONTINUE_REG: u32 = 0x6008_9014
+pub const BUSY_REG: u32 = 0x6008_9018
+pub const DMA_START_REG: u32 = 0x6008_901C
+pub const DMA_CONTINUE_REG: u32 = 0x6008_9020
+pub const CLEAR_IRQ_REG: u32 = 0x6008_9024
+pub const IRQ_ENA_REG: u32 = 0x6008_9028
+pub const H_MEM: u32 = 0x6008_9040
+pub const M_MEM: u32 = 0x6008_9080
+pub const BUSY_STATE: u32 = 0x0000_0001
+
+namespace esp_hal.regs.lpperi
+
+pub const BASE: u32 = 0x600B_2800
+pub const CLK_EN_REG: u32 = 0x600B_2800
+pub const RESET_EN_REG: u32 = 0x600B_2804
+pub const RNG_DATA_REG: u32 = 0x600B_2808
+pub const RNG_CK_EN: u32 = 0x0100_0000

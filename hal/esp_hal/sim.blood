@@ -54,6 +54,22 @@ pub struct SimState {
     pub spi_stuck_update: bool
     pub spi_stuck_usr: bool
 
+    pub pcr_aes_conf: u32
+    pub pcr_sha_conf: u32
+    pub pcr_ds_conf: u32
+    pub pcr_hmac_conf: u32
+    pub aes_key: Vec<u32>
+    pub aes_text_in: Vec<u32>
+    pub aes_text_out: Vec<u32>
+    pub aes_mode: u32
+    pub aes_endian: u32
+    pub aes_trigger: u32
+    pub aes_state: u32
+    pub aes_dma_enable: u32
+    pub lpperi_clk_en: u32
+    pub lpperi_reset_en: u32
+    pub lpperi_rng_data: u32
+
     pub extra_regs: Map<u32, u32>
 }
 
@@ -102,6 +118,21 @@ pub fn SimState.new() -> SimState {
         spi_transfers: 0,
         spi_stuck_update: false,
         spi_stuck_usr: false,
+        pcr_aes_conf: 0,
+        pcr_sha_conf: 0,
+        pcr_ds_conf: 0,
+        pcr_hmac_conf: 0,
+        aes_key: Vec.filled(8, 0u32),
+        aes_text_in: Vec.filled(4, 0u32),
+        aes_text_out: Vec.filled(4, 0u32),
+        aes_mode: 0,
+        aes_endian: 0,
+        aes_trigger: 0,
+        aes_state: 0,
+        aes_dma_enable: 0,
+        lpperi_clk_en: 0,
+        lpperi_reset_en: 0,
+        lpperi_rng_data: 0,
         extra_regs: Map.new(),
     }
 }
@@ -203,6 +234,36 @@ priv fn sim_read32(mut s: SimState, addr: u32) -> u32 {
         let idx = ((addr - esp_hal.regs.gpspi2.W0_REG) / 4).to_u64()
         return s.spi_w[idx]
     }
+
+    // PCR crypto clock/reset registers
+    if addr == esp_hal.regs.pcr.AES_CONF_REG { return s.pcr_aes_conf }
+    if addr == esp_hal.regs.pcr.SHA_CONF_REG { return s.pcr_sha_conf }
+    if addr == esp_hal.regs.pcr.DS_CONF_REG { return s.pcr_ds_conf }
+    if addr == esp_hal.regs.pcr.HMAC_CONF_REG { return s.pcr_hmac_conf }
+
+    // AES accelerator registers
+    if addr >= esp_hal.regs.aes.KEY_0_REG && addr <= esp_hal.regs.aes.KEY_7_REG {
+        let idx = ((addr - esp_hal.regs.aes.KEY_0_REG) / 4).to_u64()
+        return s.aes_key[idx]
+    }
+    if addr >= esp_hal.regs.aes.TEXT_IN_0_REG && addr <= esp_hal.regs.aes.TEXT_IN_3_REG {
+        let idx = ((addr - esp_hal.regs.aes.TEXT_IN_0_REG) / 4).to_u64()
+        return s.aes_text_in[idx]
+    }
+    if addr >= esp_hal.regs.aes.TEXT_OUT_0_REG && addr <= esp_hal.regs.aes.TEXT_OUT_3_REG {
+        let idx = ((addr - esp_hal.regs.aes.TEXT_OUT_0_REG) / 4).to_u64()
+        return s.aes_text_out[idx]
+    }
+    if addr == esp_hal.regs.aes.MODE_REG { return s.aes_mode }
+    if addr == esp_hal.regs.aes.ENDIAN_REG { return s.aes_endian }
+    if addr == esp_hal.regs.aes.TRIGGER_REG { return s.aes_trigger }
+    if addr == esp_hal.regs.aes.STATE_REG { return s.aes_state }
+    if addr == esp_hal.regs.aes.DMA_ENABLE_REG { return s.aes_dma_enable }
+
+    // LPPERI RNG registers
+    if addr == esp_hal.regs.lpperi.CLK_EN_REG { return s.lpperi_clk_en }
+    if addr == esp_hal.regs.lpperi.RESET_EN_REG { return s.lpperi_reset_en }
+    if addr == esp_hal.regs.lpperi.RNG_DATA_REG { return s.lpperi_rng_data }
 
     s.extra_regs.lookup(addr) ?? 0
 }
@@ -413,6 +474,39 @@ priv fn sim_write32(mut s: SimState, addr: u32, val: u32) -> () {
         s.spi_w[idx] = val
         return
     }
+
+    // PCR crypto clock/reset registers
+    if addr == esp_hal.regs.pcr.AES_CONF_REG { s.pcr_aes_conf = val; return }
+    if addr == esp_hal.regs.pcr.SHA_CONF_REG { s.pcr_sha_conf = val; return }
+    if addr == esp_hal.regs.pcr.DS_CONF_REG { s.pcr_ds_conf = val; return }
+    if addr == esp_hal.regs.pcr.HMAC_CONF_REG { s.pcr_hmac_conf = val; return }
+
+    // AES accelerator registers
+    if addr >= esp_hal.regs.aes.KEY_0_REG && addr <= esp_hal.regs.aes.KEY_7_REG {
+        let idx = ((addr - esp_hal.regs.aes.KEY_0_REG) / 4).to_u64()
+        s.aes_key[idx] = val
+        return
+    }
+    if addr >= esp_hal.regs.aes.TEXT_IN_0_REG && addr <= esp_hal.regs.aes.TEXT_IN_3_REG {
+        let idx = ((addr - esp_hal.regs.aes.TEXT_IN_0_REG) / 4).to_u64()
+        s.aes_text_in[idx] = val
+        return
+    }
+    if addr >= esp_hal.regs.aes.TEXT_OUT_0_REG && addr <= esp_hal.regs.aes.TEXT_OUT_3_REG {
+        let idx = ((addr - esp_hal.regs.aes.TEXT_OUT_0_REG) / 4).to_u64()
+        s.aes_text_out[idx] = val
+        return
+    }
+    if addr == esp_hal.regs.aes.MODE_REG { s.aes_mode = val; return }
+    if addr == esp_hal.regs.aes.ENDIAN_REG { s.aes_endian = val; return }
+    if addr == esp_hal.regs.aes.TRIGGER_REG { s.aes_trigger = val; return }
+    if addr == esp_hal.regs.aes.STATE_REG { s.aes_state = val; return }
+    if addr == esp_hal.regs.aes.DMA_ENABLE_REG { s.aes_dma_enable = val; return }
+
+    // LPPERI RNG registers
+    if addr == esp_hal.regs.lpperi.CLK_EN_REG { s.lpperi_clk_en = val; return }
+    if addr == esp_hal.regs.lpperi.RESET_EN_REG { s.lpperi_reset_en = val; return }
+    if addr == esp_hal.regs.lpperi.RNG_DATA_REG { s.lpperi_rng_data = val; return }
 
     s.extra_regs.insert(addr, val)
 }

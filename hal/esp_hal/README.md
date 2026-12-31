@@ -2,7 +2,7 @@
 
 Bare-metal ESP32-C6 (RV32IMAC) HAL written in Blood. Callers use `needs { esp_hal.EspBus }`, which compiles down to LTO-inlined `lw`/`sw`/`csrr` under `provide { esp_hal.Hardware }` on chip and runs against an in-memory simulator under `provide { esp_hal.SimBus }` in `blood test`.
 
-Pins and GDMA channels use refinement types (`Pin = u8 where self <= 30`, `Channel = u8 where self <= 2`), so out-of-range values fail at compile time. `linear struct DmaTransfer` forces every path to call `wait_complete(move tx)` or `cancel(move tx)` (it enforces handle consumption rather than exclusive buffer/channel borrowing). Hot GPIO, timer, UART, SPI, and DMA paths are checked with `@budget(max_heap_allocs: 0)`.
+Pins and GDMA channels use refinement types (`Pin = u8 where self <= 30`, `Channel = u8 where self <= 2`), so out-of-range values fail at compile time. `linear struct DmaTransfer` forces every path to call `wait_complete(move tx)` or `cancel(move tx)`, and `linear struct Aes128Session` forces callers of `esp_hal.crypto` to call `aes128_close(move session)` to wipe hardware key registers (both enforce single-threaded lifecycle cleanup rather than interrupt/multi-task locking). `esp_hal.crypto.rng_read_raw_u32()` exposes raw `LPPERI_RNG_DATA_REG` reads and is explicitly not a standalone TRNG without active RF/SAR-ADC entropy and rate limiting. Hot GPIO, timer, UART, SPI, DMA, and crypto paths are checked with `@budget(max_heap_allocs: 0)`.
 
 ## `RawEsp` intrinsics (`compiler/rt/` ABI)
 
