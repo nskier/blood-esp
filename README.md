@@ -16,7 +16,7 @@ Firmware runs without ESP-IDF or FreeRTOS (loaded by the board's existing ESP32-
 - [`compiler/ir_pipeline`](compiler/ir_pipeline): Blood IR to RV32IMAC retargeter (`retarget_rv32.py`) with IRAM/Flash tiering, ABI checks, and `--wifi` builds.
 - [`compiler/rt`](compiler/rt): Startup assembly, linker script (`esp32c6.ld`), minimal freestanding runtime, and LTO-inlined MMIO/CSR intrinsics.
 - [`compiler/wifi_rt`](compiler/wifi_rt): Bare-metal Wi-Fi runtime and double-buffered QSPI Flash store wrapping Espressif's RF blobs behind a small preemptive RV32 scheduler.
-- [`tools/blood-esp`](tools/blood-esp): CLI for `doctor`, `build`, `flash`, `monitor`, `run`, `size`, and `asm`. See [`docs/dripstone-sync.md`](docs/dripstone-sync.md) for the read-only Dripstone backport workflow (`tools/compare_dripstone.py`).
+- [`tools/blood-esp`](tools/blood-esp): CLI for `doctor`, `build`, `flash`, `monitor`, `run`, `size`, `asm`, and `stack-check`. See [`docs/dripstone-sync.md`](docs/dripstone-sync.md) for the read-only Dripstone backport workflow (`tools/compare_dripstone.py`).
 
 ## Example
 
@@ -52,7 +52,7 @@ test "zero-heap sensor cycle" {
 
 ## Requirements
 
-You need [Blood](https://github.com/anomalyco/blood) `0.0.28`, Clang/LLVM with the RISC-V backend (`clang`, `llvm-link`, `llvm-dis`, `opt`, `llc`, `llvm-size`, `llvm-objdump`), `ld.lld` or `rust-lld`, `esptool`, and Python 3.10+.
+You need [Blood](https://github.com/anomalyco/blood) `0.0.28`, Clang/LLVM with the RISC-V backend (`clang`, `llvm-link`, `llvm-dis`, `opt`, `llc`, `llvm-size`, `llvm-objdump`, `llvm-readelf`), `ld.lld` or `rust-lld`, `esptool`, and Python 3.10+.
 
 ## Usage
 
@@ -62,13 +62,15 @@ Run the health check and host test suites:
 ./tools/blood-esp doctor
 blood test
 python3 compiler/ir_pipeline/test_retarget.py
+python3 tools/test_stack_budget.py
 ```
 
-Build, inspect, and flash an example. An explicit `--port` is required so multi-board setups never flash the wrong chip.
+Build, inspect, stack-check, and flash an example. An explicit `--port` is required so multi-board setups never flash the wrong chip.
 
 ```sh
 ./tools/blood-esp build . linear_dma_sensor.main -o build/linear_dma_sensor --name linear_dma_sensor
 ./tools/blood-esp size build/linear_dma_sensor/linear_dma_sensor.elf
+./tools/blood-esp stack-check build/linear_dma_sensor/linear_dma_sensor.elf --example linear_dma_sensor
 ./tools/blood-esp run . linear_dma_sensor.main \
     -o build/linear_dma_sensor --name linear_dma_sensor \
     --port /dev/serial/by-id/<YOUR-ESP32-C6-PORT> \
@@ -87,7 +89,7 @@ Runnable firmware lives in [`examples/`](examples/): `blinky`, `linear_dma_senso
     --port /dev/serial/by-id/<YOUR-ESP32-C6-PORT> --timeout 10
 ```
 
-`wifi_echo` runs a SoftAP/STA TCP echo server on port 7 with ARP, ICMP ping, DHCP, and a double-buffered Flash boot counter. Fetch the pinned Espressif RF blobs once before building with `--wifi`:
+`wifi_echo` runs a SoftAP/STA TCP + UDP echo server on port 7 (RFC 862) with ARP, ICMP ping, DHCPv4, a double-buffered Flash boot counter, and runtime main-stack high-water / Wi-Fi heap telemetry. Fetch the pinned Espressif RF blobs once before building with `--wifi`:
 
 ```sh
 python3 compiler/wifi_rt/fetch_blobs.py
@@ -95,6 +97,22 @@ python3 compiler/wifi_rt/fetch_blobs.py
     -o build/wifi_echo --name wifi_echo --ap-ssid BLOOD-ESP \
     --port /dev/serial/by-id/<YOUR-ESP32-C6-PORT> --timeout 10
 ```
+
+## Stack Budgets & Known Limitations
+
+`retarget_rv32.py` emits `.stack_sizes` metadata (0 B Flash/SRAM overhead) and `./tools/blood-esp stack-check` checks built ELFs against [`tools/stack_budgets.json`](tools/stack_budgets.json):
+
+| Example | Configured Main Stack | Static Direct-Call Est. (`stack-check`) | Largest Frame | Budget Cap (incl. ISR reserve) |
+| --- | ---: | ---: | ---: | ---: |
+| `blinky` | Shared SRAM (`432,736 B` free) | `304 B` | `256 B` (`blinky.main`) | `512 B` |
+| `linear_dma_sensor` | Shared SRAM (`431,520 B` free) | `464 B` | `384 B` (`linear_dma_sensor.main`) | `768 B` |
+| `iram_hot_cold` | Shared SRAM (`432,864 B` free) | `224 B` | `176 B` (`iram_hot_cold.main`) | `512 B` |
+| `blood_liquid` | Shared SRAM (`406,768 B` free) | `49,408 B` | `47,248 B` (`blood_liquid.main`) | `53,248 B` |
+| `wifi_echo` (`--wifi-stack-kb 64`) | `65,536 B` (64 KiB) | `50,272 B` (+ `4,096 B` ISR reserve = `54,368 B`) | `49,328 B` (`wifi_echo.main`) | `57,344 B` |
+
+- **Incomplete lower bound, not a formal proof:** `stack-check` reads `.stack_sizes` and traverses direct RV32 calls only. It explicitly flags functions missing `.stack_sizes` (assembly stubs and precompiled Espressif Wi-Fi `.a` blobs), indirect calls, recursion cycles, and Mask ROM calls, and does not decode dynamic SP/VLAs (e.g. `ppCalTkipMic`/`ppTxFragmentProc` in `libpp.a`). Use runtime stack painting (`wifi_rt_main_stack_high_water()`) and hardware soak testing alongside static checks.
+- **Blood `0.0.28` large-struct constructor temporaries:** Large non-inlined constructors or NRVO locals can still allocate duplicate `%sret` temporaries (tracked upstream in `anomalyco/blood#8363`). `blood_net` mitigates this for `NetStack.new` (`544 B` frame vs `41,936 B` un-inlined) by marking its inner constructors `@inline`.
+- **HAL & driver scope:** `DmaTransfer` and `Aes128Session` enforce single-threaded handle consumption/cleanup, not interrupt or multi-task locking; `esp_hal.crypto.rng_read_raw_u32()` is a raw register read (not a standalone TRNG without active RF/SAR-ADC entropy and rate limiting); hardware SHA-256 is intentionally omitted until implemented and silicon-verified.
 
 ## Benchmarks
 

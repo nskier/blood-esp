@@ -25,3 +25,12 @@ Flashing at `0x10000` assumes a standard ESP32-C6 second-stage bootloader and pa
 | IRAM (HP SRAM) | `0x40800000 ..` | 256B-aligned `norvc` `mtvec` vector table, `_start`, hot kernels |
 | DRAM (HP SRAM) | after `.iram1.text` | `.dram0.data`, `.dram0.bss`, 8 KB `.dram0.heap`, 8 KB `.dram0.arena`, stack from `0x4086E000` |
 | ESP32-C6 ROM | `0x40000000 ..` | ROM `ets_printf`, `uart_tx_one_char`, `ets_delay_us`, `Cache_Invalidate_ICache_Items` |
+
+## Wi-Fi memory map & stack telemetry (`compiler/wifi_rt/esp32c6_wifi.ld`)
+
+`--wifi` builds link against `esp32c6_wifi.ld` (`sram_seg = 0x40800000..0x4087C000`, 496 KiB total HP SRAM):
+
+- Loadable `.iram1.text + .dram0.data` is asserted `<= 0x4086E000` (below the 2nd-stage bootloader).
+- `.dram0.bss` and the 4 KiB `.dram0.arena` sit immediately after `.dram0.data`, followed by the coalescing Wi-Fi blob + RTOS task heap (`_wifi_heap_start.._wifi_heap_end`, asserted `>= 64 KiB`).
+- The main stack occupies `_wifi_heap_end.._stack_top` (`0x4087C000`), defaulting to 64 KiB (`--wifi-stack-kb`, configurable `16..256`). At boot, `start_wifi.S` paints the main stack with `0xA5A5A5A5` before calling `wifi_hw_early_init`, enabling runtime high-water inspection via `wifi_rt_main_stack_high_water()` alongside `wifi_rt_free_heap()` and `wifi_rt_min_free_heap()`.
+- `retarget_rv32.py` passes `--stack-size-section` to `llc` and `-fstack-size-section` to `clang` for `wifi_rt` C sources. `rust-lld --gc-sections` keeps `.stack_sizes` as a non-`SHF_ALLOC` metadata section (0 B Flash/SRAM overhead), consumed by `./tools/blood-esp stack-check` (`tools/check_stack_budget.py`) as an incomplete static lower-bound regression gate.

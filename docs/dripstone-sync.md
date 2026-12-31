@@ -45,8 +45,9 @@ Review every hunk before porting. Exclude downstream or unverified code:
 - **Exclude application identity & protocol constants:**
   - Keep DHCP Option 12 hostname `"blood-esp"` in `net/blood_net/dhcp.blood` (do not port `"bloodcraft"`).
   - Do not introduce Minecraft- or application-specific ports, comments, or payload layouts.
-- **Preserve lean SRAM defaults:**
-  - Keep `UDP_RX_SLOTS = 2` (`UdpQueue.rx: [UdpSlot; 2]`, ~3.17 KB SRAM) in `net/blood_net/` instead of Dripstone's 12-slot voice chat ring (+5 KB SRAM).
+- **Preserve lean SRAM defaults & eliminate constructor stack bloat:**
+  - Keep `UDP_RX_SLOTS = 2` (`UdpQueue.rx: [UdpSlot; 2]`, `3,152 B` / ~3.1 KiB SRAM) in `net/blood_net/` instead of Dripstone's 12-slot voice chat ring (+5 KB SRAM).
+  - Keep `@inline` on `TcpConn.empty`, `ArpTable.new`, `DhcpServer.new`, and `DhcpClient.disabled` so `NetStack.new` folds directly into `%__sret` (~544 B frame) instead of materializing a ~41.9 KB temporary stack copy.
 - **Preserve existing public APIs:**
   - Keep existing exported types, constants, and method signatures backwards-compatible across `hal/esp_hal` and `net/blood_net`.
 - **Enforce hardware safety & honesty in `hal/esp_hal`:**
@@ -68,16 +69,22 @@ blood check --all-errors
 blood lint
 blood test
 python3 compiler/ir_pipeline/test_retarget.py
+python3 tools/test_stack_budget.py
 ```
 
-Build the reference firmware examples (use a temporary output directory and remove it before committing):
+Build and stack-check the reference firmware examples (use a temporary output directory and remove it before committing):
 
 ```sh
 ./tools/blood-esp build . blinky.main -o build/verify_blinky --name blinky
+./tools/blood-esp stack-check build/verify_blinky/blinky.elf --example blinky
 ./tools/blood-esp build . linear_dma_sensor.main -o build/verify_dma --name linear_dma_sensor
+./tools/blood-esp stack-check build/verify_dma/linear_dma_sensor.elf --example linear_dma_sensor
 ./tools/blood-esp build . iram_hot_cold.main -o build/verify_iram --name iram_hot_cold
+./tools/blood-esp stack-check build/verify_iram/iram_hot_cold.elf --example iram_hot_cold
 ./tools/blood-esp build . blood_liquid.main -o build/verify_liquid --name blood_liquid --tiering auto --opt O3
+./tools/blood-esp stack-check build/verify_liquid/blood_liquid.elf --example blood_liquid
 ./tools/blood-esp build . wifi_echo.main --wifi -o build/verify_wifi --name wifi_echo --blobs-dir /path/to/blobs
+./tools/blood-esp stack-check build/verify_wifi/wifi_echo.elf --example wifi_echo
 rm -rf build/
 ```
 
