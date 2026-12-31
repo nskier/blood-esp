@@ -1057,13 +1057,18 @@ test "TCP packet loss + exponential RTO retransmission recovery" {
         // Drop first transmission!
         MockCtrl.clear_tx()
 
-        // t = 1100 (+100 ms): must NOT retransmit yet (RTO = 120 ms).
-        MockCtrl.advance_ms(100)
+        // t = 1150 (+150 ms): must NOT spuriously retransmit during a 150 ms tick (RTO = 300 ms).
+        MockCtrl.advance_ms(150)
         let _ = stack.poll()
         assert MockCtrl.tx_count() == 0
 
-        // t = 1120 (+120 ms): 1st RTO retransmission!
-        MockCtrl.advance_ms(20)
+        // t = 1299 (+299 ms): still below initial RTO = 300 ms.
+        MockCtrl.advance_ms(149)
+        let _ = stack.poll()
+        assert MockCtrl.tx_count() == 0
+
+        // t = 1300 (+300 ms): 1st RTO retransmission!
+        MockCtrl.advance_ms(1)
         let _ = stack.poll()
         assert MockCtrl.tx_count() == 1
         let pkt: [u8; 1536] = [0u8; 1536]
@@ -1072,12 +1077,12 @@ test "TCP packet loss + exponential RTO retransmission recovery" {
         let .Some(r1_seg) = blood_net.parse_tcp(pkt, r1_ip) else { assert false; return }
         assert r1_seg.seq == srv_nxt && r1_seg.payload_len == 64
 
-        // Drop again! Next RTO doubled to 240 ms -> t = 1359 (+239 ms) must NOT fire.
-        MockCtrl.advance_ms(239)
+        // Drop again! Next RTO doubled to 600 ms -> t = 1899 (+599 ms) must NOT fire.
+        MockCtrl.advance_ms(599)
         let _ = stack.poll()
         assert MockCtrl.tx_count() == 0
 
-        // t = 1360 (+240 ms): 2nd RTO retransmission!
+        // t = 1900 (+600 ms): 2nd RTO retransmission!
         MockCtrl.advance_ms(1)
         let _ = stack.poll()
         assert MockCtrl.tx_count() == 1
@@ -1086,7 +1091,8 @@ test "TCP packet loss + exponential RTO retransmission recovery" {
         let .Some(r2_seg) = blood_net.parse_tcp(pkt, r2_ip) else { assert false; return }
         assert r2_seg.seq == srv_nxt && r2_seg.payload_len == 64
 
-        // Peer receives and ACKs -> TX buffer frees & RTO resets to 250 ms!
+        // Peer receives and ACKs -> TX buffer frees & RTO resets to TCP_RTO_INIT_MS (Karn's algorithm
+        // ignores the retransmitted RTT sample so has_rtt stays false).
         let empty: [u8; 1] = [0u8; 1]
         let ack_l = build_client_tcp(
             mut pkt,
@@ -1097,6 +1103,7 @@ test "TCP packet loss + exponential RTO retransmission recovery" {
         assert MockCtrl.push_rx(pkt, ack_l)
         let _ = stack.poll()
         assert stack.tx_free(0) == blood_net.TX_BUF_CAP.to_u32()
+        assert !stack.conns[0].has_rtt
         assert stack.conns[0].rto_ms == blood_net.TCP_RTO_INIT_MS
     }
 }
@@ -1679,7 +1686,7 @@ test "TCP piggybacked payload on 3rd handshake ACK, SYN timeout cleanup, and clo
         assert r_seg.flags == (blood_net.TCP_RST | blood_net.TCP_ACK)
         assert r_seg.ack == 101
 
-        // 2. Half-open SYN retransmits SYN|ACK at TCP_RTO_INIT_MS (120ms) and expires cleanly after 10s!
+        // 2. Half-open SYN retransmits SYN|ACK at TCP_RTO_INIT_MS (300ms) and expires cleanly after 10s!
         let syn_l = build_client_tcp(
             mut pkt, CLI2_MAC, SRV_MAC, CLI2_IP, SRV_IP,
             40002, MC_PORT, 200, 0, blood_net.TCP_SYN, 4096, true, 1440, empty, 0, 0,
@@ -1866,5 +1873,374 @@ test "TCP 8KB TX window flushes 6 MSS segments in a single poll burst and tracks
         let _ = stack.poll()
         assert stack.tx_free(0) == 8192
         assert !stack.has_pending_tx()
+    }
+}
+
+test "TCP RFC 6298 SRTT/RTTVAR/RTO adapts to measured RTT, applies Karn's algorithm, and avoids 150ms spurious RTO" {
+    provide { MockFrameDev } {
+        MockCtrl.set_now_ms(10_000)
+        let stack = blood_net.NetStack.new(SRV_MAC, SRV_IP, MC_PORT)
+        let cli_isn: u32 = 100_000
+        let srv_nxt = do_handshake(mut stack, CLI1_MAC, CLI1_IP, 54001, cli_isn, 16384, 1440)
+        assert !stack.conns[0].has_rtt
+        assert !stack.conns[0].rtt_tracking
+        assert stack.conns[0].rto_ms == blood_net.TCP_RTO_INIT_MS
+
+        let pkt: [u8; 1536] = [0u8; 1536]
+        let empty: [u8; 1] = [0u8; 1]
+        let seg_data: [u8; 100] = [0x33u8; 100]
+
+        // 1. Send fresh segment 1 at t = 10_000 -> starts RTT tracking.
+        assert stack.tx_write(0, seg_data, 100) == 100
+        let _ = stack.poll()
+        assert MockCtrl.tx_count() == 1
+        assert stack.conns[0].rtt_tracking
+        assert stack.conns[0].rtt_seq == srv_nxt + 100
+        assert stack.conns[0].rtt_start_ms == 10_000
+        MockCtrl.clear_tx()
+
+        // 2. Advance +150 ms (simulating a heavy 150 ms application tick) -> NO spurious retransmit!
+        MockCtrl.advance_ms(150)
+        let _ = stack.poll()
+        assert MockCtrl.tx_count() == 0
+        assert stack.conns[0].retx_count == 0
+
+        // 3. ACK arrives at +160 ms -> RFC 6298 first sample: srtt=160, rttvar=80, rto=160+320=480.
+        MockCtrl.advance_ms(10)
+        let ack1 = build_client_tcp(
+            mut pkt, CLI1_MAC, SRV_MAC, CLI1_IP, SRV_IP,
+            54001, MC_PORT, cli_isn + 1, srv_nxt + 100,
+            blood_net.TCP_ACK, 16384, false, 0, empty, 0, 0,
+        )
+        assert MockCtrl.push_rx(pkt, ack1)
+        let _ = stack.poll()
+        assert stack.conns[0].has_rtt
+        assert !stack.conns[0].rtt_tracking
+        assert stack.conns[0].srtt_ms == 160
+        assert stack.conns[0].rttvar_ms == 80
+        assert stack.conns[0].rto_ms == 480
+
+        // 4. Send fresh segment 2 at t = 10_160, ACK at +40 ms (t = 10_200):
+        //    diff = 120, rttvar = (80*3 + 120)/4 = 90, srtt = (160*7 + 40)/8 = 145, rto = 145 + 360 = 505.
+        assert stack.tx_write(0, seg_data, 100) == 100
+        let _ = stack.poll()
+        assert MockCtrl.tx_count() == 1
+        assert stack.conns[0].rtt_tracking
+        MockCtrl.clear_tx()
+
+        MockCtrl.advance_ms(40)
+        let ack2 = build_client_tcp(
+            mut pkt, CLI1_MAC, SRV_MAC, CLI1_IP, SRV_IP,
+            54001, MC_PORT, cli_isn + 1, srv_nxt + 200,
+            blood_net.TCP_ACK, 16384, false, 0, empty, 0, 0,
+        )
+        assert MockCtrl.push_rx(pkt, ack2)
+        let _ = stack.poll()
+        assert stack.conns[0].srtt_ms == 145
+        assert stack.conns[0].rttvar_ms == 90
+        assert stack.conns[0].rto_ms == 505
+
+        // 5. Karn's algorithm on RTO: drop segment 3 -> retransmit cancels rtt_tracking & ACK does NOT pollute SRTT!
+        assert stack.tx_write(0, seg_data, 100) == 100
+        let _ = stack.poll()
+        assert MockCtrl.tx_count() == 1
+        assert stack.conns[0].rtt_tracking
+        MockCtrl.clear_tx()
+
+        MockCtrl.advance_ms(504)
+        let _ = stack.poll()
+        assert MockCtrl.tx_count() == 0
+
+        MockCtrl.advance_ms(1) // +505 ms -> adapted RTO fires!
+        let _ = stack.poll()
+        assert MockCtrl.tx_count() == 1
+        assert !stack.conns[0].rtt_tracking // cancelled by Karn's algorithm!
+        assert stack.conns[0].retx_count == 1
+        assert stack.conns[0].rto_ms == 1010 // doubled!
+        MockCtrl.clear_tx()
+
+        MockCtrl.advance_ms(100)
+        let ack3 = build_client_tcp(
+            mut pkt, CLI1_MAC, SRV_MAC, CLI1_IP, SRV_IP,
+            54001, MC_PORT, cli_isn + 1, srv_nxt + 300,
+            blood_net.TCP_ACK, 16384, false, 0, empty, 0, 0,
+        )
+        assert MockCtrl.push_rx(pkt, ack3)
+        let _ = stack.poll()
+        // SRTT & RTTVAR must remain untouched (145, 90), and RTO returns to clean estimate 505!
+        assert stack.conns[0].srtt_ms == 145
+        assert stack.conns[0].rttvar_ms == 90
+        assert stack.conns[0].rto_ms == 505
+        assert stack.conns[0].retx_count == 0
+
+        // 6. Karn's algorithm on Fast Retransmit (3 dup-ACKs): cancels rtt_tracking without bumping retx_count!
+        let two_mss: [u8; 2880] = [0x55u8; 2880]
+        assert stack.tx_write(0, two_mss, 2880) == 2880
+        let _ = stack.poll()
+        assert MockCtrl.tx_count() == 2
+        assert stack.conns[0].rtt_tracking
+        MockCtrl.clear_tx()
+
+        MockCtrl.advance_ms(10)
+        for _ in 0..3u32 {
+            let dup = build_client_tcp(
+                mut pkt, CLI1_MAC, SRV_MAC, CLI1_IP, SRV_IP,
+                54001, MC_PORT, cli_isn + 1, srv_nxt + 300,
+                blood_net.TCP_ACK, 16384, false, 0, empty, 0, 0,
+            )
+            assert MockCtrl.push_rx(pkt, dup)
+        }
+        let _ = stack.poll()
+        assert MockCtrl.tx_count() == 1 // Fast Retransmit fired!
+        assert !stack.conns[0].rtt_tracking // Karn's algorithm cancelled tracking!
+        assert stack.conns[0].retx_count == 0 // Fast Retransmit doesn't kill healthy conn!
+        MockCtrl.clear_tx()
+
+        MockCtrl.advance_ms(200)
+        let ack_fr = build_client_tcp(
+            mut pkt, CLI1_MAC, SRV_MAC, CLI1_IP, SRV_IP,
+            54001, MC_PORT, cli_isn + 1, srv_nxt + 3180,
+            blood_net.TCP_ACK, 16384, false, 0, empty, 0, 0,
+        )
+        assert MockCtrl.push_rx(pkt, ack_fr)
+        let _ = stack.poll()
+        assert stack.conns[0].srtt_ms == 145
+        assert stack.conns[0].rttvar_ms == 90
+        assert stack.conns[0].rto_ms == 505
+
+        // 7. Fast LAN RTTs converge and clamp cleanly at TCP_RTO_MIN_MS (200 ms).
+        let cur_seq = srv_nxt + 3180
+        for _ in 0..16u32 {
+            assert stack.tx_write(0, seg_data, 100) == 100
+            let _ = stack.poll()
+            MockCtrl.clear_tx()
+            MockCtrl.advance_ms(10)
+            cur_seq += 100
+            let a = build_client_tcp(
+                mut pkt, CLI1_MAC, SRV_MAC, CLI1_IP, SRV_IP,
+                54001, MC_PORT, cli_isn + 1, cur_seq,
+                blood_net.TCP_ACK, 16384, false, 0, empty, 0, 0,
+            )
+            assert MockCtrl.push_rx(pkt, a)
+            let _ = stack.poll()
+        }
+        assert stack.conns[0].srtt_ms < 40
+        assert stack.conns[0].rto_ms == blood_net.TCP_RTO_MIN_MS
+    }
+}
+
+test "UDP_RX_SLOTS queues up to capacity in FIFO order and drops overflow cleanly" {
+    provide { MockFrameDev } {
+        let cap: u32 = blood_net.UDP_RX_SLOTS.to_u32()
+        assert cap == 2
+        let udp_port: u16 = 45000
+        let stack = blood_net.NetStack.new(SRV_MAC, SRV_IP, MC_PORT)
+        stack.set_udp_port(udp_port)
+
+        let cli_macs: [blood_net.MacAddr; 4] = [CLI1_MAC, CLI2_MAC, CLI3_MAC, CLI4_MAC]
+        let cli_ips: [blood_net.Ipv4Addr; 4] = [CLI1_IP, CLI2_IP, CLI3_IP, CLI4_IP]
+        let frame: [u8; 256] = [0u8; 256]
+
+        // Inject `cap` back-to-back UDP datagrams before calling poll().
+        for i in 0..cap {
+            let p_idx = (i % 4).to_u64()
+            let src_port: u16 = 50000u16 + i.to_u16()
+            for j in 0..16u64 {
+                frame[42 + j] = ((i.to_u64() * 17 + j) & 0xFF).to_u8()
+            }
+            let flen = blood_net.write_udp_packet(
+                mut frame,
+                SRV_MAC,
+                cli_macs[p_idx],
+                cli_ips[p_idx],
+                SRV_IP,
+                (100 + i).to_u16(),
+                src_port,
+                udp_port,
+                16,
+            )
+            assert MockCtrl.push_rx(frame, flen)
+        }
+
+        // Single poll() drains all `cap` datagrams into the UDP RX ring with 0 drops.
+        let processed = stack.poll()
+        assert processed == cap
+        assert stack.udp_rx_available() == cap
+
+        // An extra datagram while full is dropped cleanly without corrupting queued packets.
+        frame[42] = 0xEE
+        let extra_len = blood_net.write_udp_packet(
+            mut frame, SRV_MAC, CLI1_MAC, CLI1_IP, SRV_IP, 999, 59999, udp_port, 4,
+        )
+        assert MockCtrl.push_rx(frame, extra_len)
+        let _ = stack.poll()
+        assert stack.udp_rx_available() == cap
+
+        // Pop all queued datagrams and verify exact FIFO order, sender metadata, and payload bytes.
+        let out: [u8; 64] = [0u8; 64]
+        for i in 0..cap {
+            let p_idx = (i % 4).to_u64()
+            let dg = stack.udp_recv(mut out, 64)
+            assert dg.ok
+            assert dg.src_ip == cli_ips[p_idx]
+            assert dg.src_port == 50000u16 + i.to_u16()
+            assert dg.dst_port == udp_port
+            assert dg.len == 16
+            for j in 0..16u64 {
+                assert out[j] == ((i.to_u64() * 17 + j) & 0xFF).to_u8()
+            }
+        }
+        assert stack.udp_rx_available() == 0
+    }
+}
+
+test "TCP 4 active slots fairly round-robin TX within the 10-segment per-poll DMA budget" {
+    provide { MockFrameDev } {
+        MockCtrl.set_now_ms(30_000)
+        let stack = blood_net.NetStack.new(SRV_MAC, SRV_IP, MC_PORT)
+        let _ = do_handshake(mut stack, CLI1_MAC, CLI1_IP, 55001, 1000, 32768, 1440)
+        let _ = do_handshake(mut stack, CLI2_MAC, CLI2_IP, 55002, 2000, 32768, 1440)
+        let _ = do_handshake(mut stack, CLI3_MAC, CLI3_IP, 55003, 3000, 32768, 1440)
+        let _ = do_handshake(mut stack, CLI4_MAC, CLI4_IP, 55004, 4000, 32768, 1440)
+        assert stack.stats.active_conns == 4
+
+        // Queue a full 8,192 B (6 MSS segments) on ALL 4 slots simultaneously (24 segments total).
+        let payload: [u8; 8192] = [0xABu8; 8192]
+        for slot in 0..4u64 {
+            assert stack.tx_write(slot, payload, 8192) == 8192
+        }
+
+        let pkt: [u8; 1536] = [0u8; 1536]
+        let cli_ips: [blood_net.Ipv4Addr; 4] = [CLI1_IP, CLI2_IP, CLI3_IP, CLI4_IP]
+        let total_per_slot: [u32; 4] = [0u32; 4]
+
+        // Poll 1: MUST cap total TX to 10 segments (<= 12 Wi-Fi TX DMA buffers) and interleave 0,1,2,3!
+        let _ = stack.poll()
+        assert MockCtrl.tx_count() == 10
+        let poll1_per_slot: [u32; 4] = [0u32; 4]
+        let poll1_first4: [u8; 4] = [0u8; 4]
+        for f in 0..10u64 {
+            let tl = MockCtrl.pop_tx(mut pkt)
+            let .Some(ip) = blood_net.parse_ipv4(pkt, tl.to_u64()) else { assert false; return }
+            let .Some(seg) = blood_net.parse_tcp(pkt, ip) else { assert false; return }
+            assert seg.payload_len > 0
+            let matched: u64 = 4
+            for s in 0..4u64 {
+                if ip.dst == cli_ips[s] {
+                    matched = s
+                    break
+                }
+            }
+            assert matched < 4
+            poll1_per_slot[matched] += 1
+            total_per_slot[matched] += 1
+            if f < 4 {
+                poll1_first4[f] = matched.to_u8()
+            }
+        }
+        // Interleaved order 0,1,2,3 and fair 3/3/2/2 split!
+        assert poll1_first4[0] == 0 && poll1_first4[1] == 1 && poll1_first4[2] == 2 && poll1_first4[3] == 3
+        assert poll1_per_slot[0] == 3 && poll1_per_slot[1] == 3
+        assert poll1_per_slot[2] == 2 && poll1_per_slot[3] == 2
+
+        // Poll 2: cursor rotated to slot 2 -> starts 2,3,0,1 and splits 2/2/3/3 -> cumulative 5/5/5/5!
+        let _ = stack.poll()
+        assert MockCtrl.tx_count() == 10
+        let poll2_per_slot: [u32; 4] = [0u32; 4]
+        let poll2_first4: [u8; 4] = [0u8; 4]
+        for f in 0..10u64 {
+            let tl = MockCtrl.pop_tx(mut pkt)
+            let .Some(ip) = blood_net.parse_ipv4(pkt, tl.to_u64()) else { assert false; return }
+            let .Some(seg) = blood_net.parse_tcp(pkt, ip) else { assert false; return }
+            assert seg.payload_len > 0
+            let matched: u64 = 4
+            for s in 0..4u64 {
+                if ip.dst == cli_ips[s] {
+                    matched = s
+                    break
+                }
+            }
+            assert matched < 4
+            poll2_per_slot[matched] += 1
+            total_per_slot[matched] += 1
+            if f < 4 {
+                poll2_first4[f] = matched.to_u8()
+            }
+        }
+        assert poll2_first4[0] == 2 && poll2_first4[1] == 3 && poll2_first4[2] == 0 && poll2_first4[3] == 1
+        assert poll2_per_slot[0] == 2 && poll2_per_slot[1] == 2
+        assert poll2_per_slot[2] == 3 && poll2_per_slot[3] == 3
+        for s in 0..4u64 {
+            assert total_per_slot[s] == 5
+        }
+
+        // Poll 3: flushes the final 4 segments (1 per slot) -> all 4 slots get all 6 segments (24 total)!
+        let _ = stack.poll()
+        assert MockCtrl.tx_count() == 4
+        while MockCtrl.tx_count() > 0 {
+            let tl = MockCtrl.pop_tx(mut pkt)
+            let .Some(ip) = blood_net.parse_ipv4(pkt, tl.to_u64()) else { assert false; return }
+            let .Some(seg) = blood_net.parse_tcp(pkt, ip) else { assert false; return }
+            assert seg.payload_len > 0
+            for s in 0..4u64 {
+                if ip.dst == cli_ips[s] {
+                    total_per_slot[s] += 1
+                    break
+                }
+            }
+        }
+        for s in 0..4u64 {
+            assert total_per_slot[s] == 6
+        }
+    }
+}
+
+test "TCP retransmit frames count against the per-poll DMA TX budget and TX backpressure halts cleanly" {
+    provide { MockFrameDev } {
+        MockCtrl.set_now_ms(40_000)
+        let stack = blood_net.NetStack.new(SRV_MAC, SRV_IP, MC_PORT)
+        let s0_nxt = do_handshake(mut stack, CLI1_MAC, CLI1_IP, 56001, 1000, 32768, 1440)
+        let s1_nxt = do_handshake(mut stack, CLI2_MAC, CLI2_IP, 56002, 2000, 32768, 1440)
+        let s2_nxt = do_handshake(mut stack, CLI3_MAC, CLI3_IP, 56003, 3000, 32768, 1440)
+
+        // Slot 0 sends 100 bytes and drops them so an RTO retransmission is armed at +300 ms.
+        let small: [u8; 100] = [0x22u8; 100]
+        assert stack.tx_write(0, small, 100) == 100
+        let _ = stack.poll()
+        assert MockCtrl.tx_count() == 1
+        MockCtrl.clear_tx()
+
+        // Advance to RTO deadline and simultaneously queue 8 KB (6 segments each) on slots 1 and 2.
+        MockCtrl.advance_ms(blood_net.TCP_RTO_INIT_MS.to_u64())
+        let big: [u8; 8192] = [0x77u8; 8192]
+        assert stack.tx_write(1, big, 8192) == 8192
+        assert stack.tx_write(2, big, 8192) == 8192
+
+        // Total TX in this poll must stay <= 10: 1 RTO retransmit on slot 0 + 9 fresh segments on slots 1 & 2!
+        let _ = stack.poll()
+        assert MockCtrl.tx_count() == 10
+        assert stack.conns[0].retx_count == 1
+        assert stack.conns[0].snd_nxt == s0_nxt + 100
+        // Slots 1 and 2 together sent exactly 9 MSS segments (5 + 4), not 10!
+        let sent_12 = (stack.conns[1].snd_nxt - s1_nxt) + (stack.conns[2].snd_nxt - s2_nxt)
+        assert sent_12 == 9u32 * 1440u32
+        MockCtrl.clear_tx()
+
+        // Now simulate TX DMA backpressure while remaining 3 segments are pending on slots 1 & 2:
+        // snd_nxt on both slots must NOT advance and close_conn FIN must wait until TX succeeds!
+        let before1 = stack.conns[1].snd_nxt
+        let before2 = stack.conns[2].snd_nxt
+        MockCtrl.set_tx_fail(true)
+        let _ = stack.poll()
+        assert MockCtrl.tx_count() == 0
+        assert stack.conns[1].snd_nxt == before1
+        assert stack.conns[2].snd_nxt == before2
+
+        // Recover TX DMA -> remaining 3 segments flush cleanly.
+        MockCtrl.set_tx_fail(false)
+        let _ = stack.poll()
+        assert MockCtrl.tx_count() == 3
+        assert stack.conns[1].snd_nxt == s1_nxt + 8192
+        assert stack.conns[2].snd_nxt == s2_nxt + 8192
     }
 }

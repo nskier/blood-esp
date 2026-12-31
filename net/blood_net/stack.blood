@@ -5,7 +5,9 @@ namespace blood_net
 // Combines Ethernet II, ARP (16-entry LRU), IPv4, ICMP Echo, UDP + DHCPv4 Server (16 leases),
 // and a 4-slot RFC 793 TCP Server (16 KB TX / 2 KB RX rings) into a flat struct for ESP32-C6 HP SRAM.
 
-priv const MAX_POLL_FRAMES: u32 = 32
+priv const MAX_POLL_FRAMES: u32 = 64
+priv const MAX_POLL_TX_SEGS: u32 = 10
+priv const MAX_SLOT_TX_SEGS: u8 = 6
 
 /// Deferred RST entry queued by `abort_conn` and transmitted on the next `poll()`.
 @derive(Copy, Eq)
@@ -49,6 +51,7 @@ pub struct NetStack {
     priv rx_scratch: [u8; 1536]
     priv tx_scratch: [u8; 1536]
     priv ip_id: u16
+    priv tx_rr_cursor: u8
     priv isn_counter: u32
 }
 
@@ -76,6 +79,7 @@ pub fn NetStack.new(mac: MacAddr, ip: Ipv4Addr, listen_port: u16) -> NetStack {
         rx_scratch: [0u8; 1536],
         tx_scratch: [0u8; 1536],
         ip_id: 1,
+        tx_rr_cursor: 0,
         isn_counter: 1,
     }
 }
@@ -400,8 +404,9 @@ pub fn NetStack.send_gratuitous_arp(mut s: NetStack) -> bool needs { FrameDev } 
     ok
 }
 
-/// Drain up to 32 RX frames, dispatch ARP/ICMP/DHCP/TCP, flush deferred RSTs,
-/// advance TCP timers, and transmit pending sliding-window TX segments.
+/// Drain up to 64 RX frames, dispatch ARP/ICMP/DHCP/TCP/UDP, flush deferred RSTs,
+/// advance TCP timers, and fairly round-robin pending sliding-window TX segments
+/// within the per-poll DMA budget (`MAX_POLL_TX_SEGS = 10`).
 /// Returns the number of RX frames processed during this poll call.
 @overflow(wrap)
 pub fn NetStack.poll(mut s: NetStack) -> u32 needs { FrameDev } {
@@ -449,7 +454,7 @@ pub fn NetStack.poll(mut s: NetStack) -> u32 needs { FrameDev } {
         }
     }
 
-    // 3. Drain up to 32 incoming Ethernet frames.
+    // 3. Drain up to 64 incoming Ethernet frames so ACKs and application packets clear before TX.
     let processed: u32 = 0
     while processed < MAX_POLL_FRAMES {
         let rx_len = FrameDev.poll_rx(mut s.rx_scratch)
@@ -476,10 +481,19 @@ pub fn NetStack.poll(mut s: NetStack) -> u32 needs { FrameDev } {
         )
     }
 
-    // 5. Run TCP timers and sliding-window TX flush across all connection slots.
-    for i in 0..MAX_CONNS {
-        tcp_check_timers(
-            mut s.conns[i],
+    // 5. Run TCP timers and fair round-robin sliding-window TX across all 4 slots.
+    //    Cap total TCP TX segments per poll to `MAX_POLL_TX_SEGS = 10` (up to 6 per slot when
+    //    only 1 slot is active, naturally splitting ~2-3 per slot across 4 active slots) so we
+    //    saturate Wi-Fi TX without overflowing ESP32-C6's 12-buffer TX DMA ring.
+    let tx_budget: u32 = MAX_POLL_TX_SEGS
+    let slot_sent: [u8; 4] = [0u8; 4]
+    let tx_failed = false
+    let start_slot: u64 = s.tx_rr_cursor.to_u64() % MAX_CONNS
+
+    for k in 0..MAX_CONNS {
+        let idx = (start_slot + k) % MAX_CONNS
+        let retx_sent = tcp_check_timers(
+            mut s.conns[idx],
             s.arp,
             mut s.tx_scratch,
             mut s.stats,
@@ -488,8 +502,48 @@ pub fn NetStack.poll(mut s: NetStack) -> u32 needs { FrameDev } {
             mut s.ip_id,
             now_ms,
         )
-        tcp_flush_tx(
-            mut s.conns[i],
+        if retx_sent >= tx_budget {
+            tx_budget = 0
+        } else {
+            tx_budget -= retx_sent
+        }
+    }
+
+    let progressed = true
+    while tx_budget > 0 && progressed && !tx_failed {
+        progressed = false
+        for k in 0..MAX_CONNS {
+            if tx_budget == 0 || tx_failed {
+                break
+            }
+            let idx = (start_slot + k) % MAX_CONNS
+            if slot_sent[idx] < MAX_SLOT_TX_SEGS {
+                let sent = tcp_flush_tx(
+                    mut s.conns[idx],
+                    s.arp,
+                    mut s.tx_scratch,
+                    mut s.stats,
+                    s.mac,
+                    s.ip,
+                    mut s.ip_id,
+                    now_ms,
+                    1,
+                    mut tx_failed,
+                )
+                if sent > 0 {
+                    slot_sent[idx] += sent.to_u8()
+                    tx_budget -= sent
+                    progressed = true
+                    s.tx_rr_cursor = ((idx + 1) % MAX_CONNS).to_u8()
+                }
+            }
+        }
+    }
+
+    for k in 0..MAX_CONNS {
+        let idx = (start_slot + k) % MAX_CONNS
+        tcp_flush_ctrl(
+            mut s.conns[idx],
             s.arp,
             mut s.tx_scratch,
             mut s.stats,
@@ -497,6 +551,8 @@ pub fn NetStack.poll(mut s: NetStack) -> u32 needs { FrameDev } {
             s.ip,
             mut s.ip_id,
             now_ms,
+            slot_sent[idx].to_u32(),
+            mut tx_failed,
         )
     }
 

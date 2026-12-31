@@ -29,6 +29,7 @@ pub fn UdpDatagram.empty() -> UdpDatagram {
 /// Fixed 512-byte UDP datagram queue entry.
 pub struct UdpSlot {
     pub valid: bool
+    priv _pad: u8
     pub ip: Ipv4Addr
     pub src_port: u16
     pub dst_port: u16
@@ -36,10 +37,11 @@ pub struct UdpSlot {
     pub data: [u8; 512]
 }
 
-@inline(never)
+@inline
 pub fn UdpSlot.empty() -> UdpSlot {
     UdpSlot {
         valid: false,
+        _pad: 0,
         ip: Ipv4Addr.ZERO,
         src_port: 0,
         dst_port: 0,
@@ -58,7 +60,7 @@ pub struct UdpQueue {
     pub tx_count: u8
 }
 
-@inline(never)
+@inline
 pub fn UdpQueue.new() -> UdpQueue {
     UdpQueue {
         rx: [UdpSlot.empty(), UdpSlot.empty()],
@@ -171,17 +173,33 @@ pub fn udp_queue_send(
     true
 }
 
+/// Choose the next-hop IPv4 address for ARP resolution (gateway when off-link in STA mode).
+priv fn udp_next_hop_ip(dhcp_client: DhcpClient, our_ip: Ipv4Addr, dst_ip: Ipv4Addr) -> Ipv4Addr {
+    if dhcp_client.enabled && !dhcp_client.gateway_ip.is_zero() && !dhcp_client.subnet_mask.is_zero() {
+        let mask = dhcp_client.subnet_mask.to_u32()
+        if (our_ip.to_u32() & mask) != (dst_ip.to_u32() & mask) {
+            return dhcp_client.gateway_ip
+        }
+    }
+    dst_ip
+}
+
 /// Resolve destination MAC from the ARP table (falling back to broadcast or STA default gateway).
 priv fn resolve_udp_dst_mac(
     arp: ArpTable,
     dhcp_client: DhcpClient,
+    our_ip: Ipv4Addr,
     dst_ip: Ipv4Addr,
 ) -> Option<MacAddr> {
     if dst_ip.is_broadcast() {
         return .Some(MacAddr.BROADCAST)
     }
-    if arp.lookup(dst_ip) is .Some(m) {
+    let next_hop = udp_next_hop_ip(dhcp_client, our_ip, dst_ip)
+    if arp.lookup(next_hop) is .Some(m) {
         return .Some(m)
+    }
+    if next_hop != dst_ip {
+        return .None
     }
     if dhcp_client.enabled && !dhcp_client.gateway_ip.is_zero() {
         if arp.lookup(dhcp_client.gateway_ip) is .Some(gw_mac) {
@@ -218,10 +236,11 @@ pub fn udp_send_frame(
     if tx_scratch.len() < 42 + n {
         return false
     }
-    let .Some(dst_mac) = resolve_udp_dst_mac(arp, dhcp_client, dst_ip) else {
-        // Trigger ARP resolution so subsequent datagrams succeed immediately.
+    let .Some(dst_mac) = resolve_udp_dst_mac(arp, dhcp_client, our_ip, dst_ip) else {
+        // Trigger ARP resolution for the next-hop (gateway when off-link in STA mode).
         if tx_scratch.len() >= 42 {
-            let arp_len = build_arp_request(mut tx_scratch, our_mac, our_ip, dst_ip)
+            let arp_target = udp_next_hop_ip(dhcp_client, our_ip, dst_ip)
+            let arp_len = build_arp_request(mut tx_scratch, our_mac, our_ip, arp_target)
             if FrameDev.send_tx(tx_scratch, arp_len) {
                 stats.tx_frames += 1
             }
@@ -514,4 +533,56 @@ test "UDP port 24454 RX/TX ring roundtrip, ARP learning, checksum validation & b
 
 test "UDP queue strictly zero-heap @budget(max_heap_allocs: 0)" {
     assert udp_zero_alloc_roundtrip()
+}
+
+test "STA off-link UDP ARP resolves gateway_ip instead of remote dst_ip" {
+    let our_mac = MacAddr.new(2, 0, 0, 0, 0, 1)
+    let gw_mac = MacAddr.new(0xDE, 0xAD, 0xBE, 0xEF, 0x00, 0x01)
+    let gw_ip = Ipv4Addr.new(192, 168, 1, 1)
+    let our_ip = Ipv4Addr.new(192, 168, 1, 50)
+    let remote_ip = Ipv4Addr.new(8, 8, 8, 8)
+    let cli = DhcpClient.start(our_mac)
+    cli.subnet_mask = Ipv4Addr.new(255, 255, 255, 0)
+    cli.gateway_ip = gw_ip
+    assert udp_next_hop_ip(cli, our_ip, remote_ip) == gw_ip
+    assert udp_next_hop_ip(cli, our_ip, Ipv4Addr.new(192, 168, 1, 77)) == Ipv4Addr.new(192, 168, 1, 77)
+
+    // End-to-end wire check: ARP miss for off-link dst_ip emits ARP Request targeting gateway_ip,
+    // and once gateway_ip is learned in ARP, UDP frame is sent to gateway_mac with remote_ip as IP dst.
+    provide { UdpMockFrameDev } {
+        let arp = ArpTable.new()
+        let tx_scratch: [u8; 128] = [0u8; 128]
+        let stats = NetStats.zero()
+        let ip_id: u16 = 1
+        let payload: [u8; 4] = [0x11, 0x22, 0x33, 0x44]
+
+        // 1. Gateway MAC unknown -> returns false and transmits ARP Request for gw_ip (NOT remote_ip).
+        assert !udp_send_frame(
+            arp, cli, our_mac, our_ip, mut tx_scratch, mut stats, mut ip_id,
+            remote_ip, 5353, 40000, payload, 4,
+        )
+        assert UdpWireCtrl.get_tx_count() == 1
+        let arp_out: [u8; 128] = [0u8; 128]
+        let arp_len = UdpWireCtrl.take_tx(mut arp_out)
+        assert arp_len == 42
+        let .Some(eth_a) = parse_eth(arp_out, arp_len.to_u64()) else { assert false; return }
+        assert eth_a.ethertype == ETHERTYPE_ARP && eth_a.dst.is_broadcast()
+        // ARP target protocol address (TPA) at frame offset 38..42 must equal gw_ip!
+        assert Ipv4Addr.read_from(arp_out, 38) == gw_ip
+
+        // 2. Learn gateway MAC -> next send succeeds with L2 dst=gw_mac and L3 dst=remote_ip!
+        arp.learn(gw_ip, gw_mac, 1000)
+        assert udp_send_frame(
+            arp, cli, our_mac, our_ip, mut tx_scratch, mut stats, mut ip_id,
+            remote_ip, 5353, 40000, payload, 4,
+        )
+        assert UdpWireCtrl.get_tx_count() == 2
+        let udp_out: [u8; 128] = [0u8; 128]
+        let udp_len = UdpWireCtrl.take_tx(mut udp_out)
+        assert udp_len == 46
+        let .Some(eth_u) = parse_eth(udp_out, udp_len.to_u64()) else { assert false; return }
+        assert eth_u.dst == gw_mac && eth_u.src == our_mac
+        let .Some(ip_u) = parse_ipv4(udp_out, udp_len.to_u64()) else { assert false; return }
+        assert ip_u.src == our_ip && ip_u.dst == remote_ip && ip_u.proto == IP_PROTO_UDP
+    }
 }

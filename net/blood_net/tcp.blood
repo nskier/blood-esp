@@ -8,9 +8,10 @@ pub const TCP_RST: u8 = 0x04
 pub const TCP_PSH: u8 = 0x08
 pub const TCP_ACK: u8 = 0x10
 
-pub const TCP_RTO_INIT_MS: u32 = 120
-pub const TCP_RTO_MAX_MS: u32 = 2000
-pub const TCP_MAX_RETRIES: u8 = 8
+pub const TCP_RTO_INIT_MS: u32 = 300
+pub const TCP_RTO_MIN_MS: u32 = 200
+pub const TCP_RTO_MAX_MS: u32 = 2500
+pub const TCP_MAX_RETRIES: u8 = 12
 pub const TCP_SYN_TIMEOUT_MS: u64 = 10_000
 pub const TCP_FIN_TIMEOUT_MS: u64 = 5_000
 pub const TCP_TIMEWAIT_MS: u64 = 2_000
@@ -96,12 +97,18 @@ pub struct TcpConn {
     pub tx_len: u32
 
     pub rto_ms: u32
+    pub srtt_ms: u32
+    pub rttvar_ms: u32
+    pub rtt_seq: u32
+    pub rtt_start_ms: u64
     pub retx_deadline_ms: u64
     pub state_deadline_ms: u64
     pub last_activity_ms: u64
 
     pub retx_count: u8
     pub dup_ack_count: u8
+    pub rtt_tracking: bool
+    pub has_rtt: bool
     pub just_accepted: bool
     pub just_closed: bool
     pub closed_notified: bool
@@ -133,11 +140,17 @@ pub fn TcpConn.empty() -> TcpConn {
         tx_head: 0,
         tx_len: 0,
         rto_ms: TCP_RTO_INIT_MS,
+        srtt_ms: 0,
+        rttvar_ms: 0,
+        rtt_seq: 0,
+        rtt_start_ms: 0,
         retx_deadline_ms: 0,
         state_deadline_ms: 0,
         last_activity_ms: 0,
         retx_count: 0,
         dup_ack_count: 0,
+        rtt_tracking: false,
+        has_rtt: false,
         just_accepted: false,
         just_closed: false,
         closed_notified: false,
@@ -170,11 +183,17 @@ priv fn tcp_reset_to_closed(mut c: TcpConn, notify_app: bool) -> () {
     c.tx_head = 0
     c.tx_len = 0
     c.rto_ms = TCP_RTO_INIT_MS
+    c.srtt_ms = 0
+    c.rttvar_ms = 0
+    c.rtt_seq = 0
+    c.rtt_start_ms = 0
     c.retx_deadline_ms = 0
     c.state_deadline_ms = 0
     c.last_activity_ms = 0
     c.retx_count = 0
     c.dup_ack_count = 0
+    c.rtt_tracking = false
+    c.has_rtt = false
     c.just_accepted = false
     c.was_established = false
     c.peer_closed = false
@@ -187,6 +206,43 @@ priv fn tcp_reset_to_closed(mut c: TcpConn, notify_app: bool) -> () {
         c.just_closed = false
         c.closed_notified = false
     }
+}
+
+/// RFC 6298 RTO calculation: `clamp(srtt + max(50, 4 * rttvar), TCP_RTO_MIN_MS, TCP_RTO_MAX_MS)`.
+@inline @overflow(wrap)
+priv fn tcp_calc_rto(srtt_ms: u32, rttvar_ms: u32) -> u32 {
+    let k_var = max_u32(50u32, rttvar_ms * 4u32)
+    clamp_u32(srtt_ms + k_var, TCP_RTO_MIN_MS, TCP_RTO_MAX_MS)
+}
+
+/// Baseline RTO for `conn` (estimated RTO once an RTT sample exists, else `TCP_RTO_INIT_MS`).
+@inline
+priv fn tcp_base_rto(conn: TcpConn) -> u32 {
+    if conn.has_rtt {
+        tcp_calc_rto(conn.srtt_ms, conn.rttvar_ms)
+    } else {
+        TCP_RTO_INIT_MS
+    }
+}
+
+/// Update RFC 6298 SRTT, RTTVAR, and RTO from an unambiguous RTT measurement (Karn's algorithm).
+@inline @overflow(wrap)
+priv fn tcp_update_rtt(mut conn: TcpConn, sample_ms: u32) -> () {
+    let s = min_u32(sample_ms, 60_000u32)
+    if !conn.has_rtt {
+        conn.srtt_ms = s
+        conn.rttvar_ms = s / 2u32
+        conn.has_rtt = true
+    } else {
+        let diff = if conn.srtt_ms >= s {
+            conn.srtt_ms - s
+        } else {
+            s - conn.srtt_ms
+        }
+        conn.rttvar_ms = (conn.rttvar_ms * 3u32 + diff) / 4u32
+        conn.srtt_ms = (conn.srtt_ms * 7u32 + s) / 8u32
+    }
+    conn.rto_ms = tcp_calc_rto(conn.srtt_ms, conn.rttvar_ms)
 }
 
 /// Current available receive window (`RX_BUF_CAP - rx_len`).
@@ -696,6 +752,12 @@ priv fn tcp_process_conn_segment(
         conn.just_accepted = true
         conn.peer_wnd = seg.window
         conn.rto_ms = TCP_RTO_INIT_MS
+        conn.srtt_ms = 0
+        conn.rttvar_ms = 0
+        conn.rtt_seq = 0
+        conn.rtt_start_ms = 0
+        conn.rtt_tracking = false
+        conn.has_rtt = false
         conn.retx_count = 0
         conn.retx_deadline_ms = 0
         conn.dup_ack_count = 0
@@ -720,6 +782,23 @@ priv fn tcp_process_conn_segment(
 
     if !conn.fin_sent {
         if seq_gt(seg.ack, conn.snd_una) && seq_le(seg.ack, conn.snd_max) {
+            // Karn's algorithm: update RFC 6298 SRTT/RTTVAR only for unambiguous (unretransmitted) ACKs.
+            if conn.rtt_tracking && seq_ge(seg.ack, conn.rtt_seq) {
+                if conn.retx_count == 0 {
+                    let sample_u64 = if now_ms >= conn.rtt_start_ms {
+                        now_ms - conn.rtt_start_ms
+                    } else {
+                        0u64
+                    }
+                    let sample_ms = if sample_u64 > 60_000u64 {
+                        60_000u32
+                    } else {
+                        sample_u64.to_u32()
+                    }
+                    tcp_update_rtt(mut conn, sample_ms)
+                }
+                conn.rtt_tracking = false
+            }
             let acked = seq_diff(seg.ack, conn.snd_una)
             let drop_bytes = min_u32(acked, conn.tx_len)
             conn.tx_head = ((conn.tx_head.to_u64() + drop_bytes.to_u64()) & TX_BUF_MASK).to_u32()
@@ -729,8 +808,8 @@ priv fn tcp_process_conn_segment(
                 conn.snd_nxt = conn.snd_una
             }
             conn.dup_ack_count = 0
-            conn.rto_ms = TCP_RTO_INIT_MS
             conn.retx_count = 0
+            conn.rto_ms = tcp_base_rto(conn)
             if conn.snd_una == conn.snd_max {
                 conn.retx_deadline_ms = 0
             } else {
@@ -768,6 +847,8 @@ priv fn tcp_process_conn_segment(
                 )
                 if ok {
                     conn.last_adv_wnd = conn.rcv_wnd()
+                    // Karn's algorithm: cancel any in-flight RTT measurement on retransmission.
+                    conn.rtt_tracking = false
                     conn.retx_deadline_ms = now_ms + conn.rto_ms.to_u64()
                 }
             }
@@ -881,7 +962,9 @@ priv fn tcp_process_conn_segment(
     }
 }
 
-/// Run sliding-window TX transmission, pending graceful FIN, and window-update ACK for one slot.
+/// Transmit up to `max_segs` sliding-window TCP data segments for one connection slot.
+/// Stops immediately and sets `tx_failed = true` (without advancing `snd_nxt`) if `FrameDev.send_tx`
+/// returns `false` (Wi-Fi TX DMA ring momentarily full). Returns the number of segments transmitted.
 @overflow(wrap)
 priv fn tcp_flush_tx(
     mut conn: TcpConn,
@@ -892,9 +975,11 @@ priv fn tcp_flush_tx(
     our_ip: Ipv4Addr,
     mut ip_id: u16,
     now_ms: u64,
-) -> () needs { FrameDev } {
-    if !(conn.state is .Established | .CloseWait) || conn.fin_sent {
-        return
+    max_segs: u32,
+    mut tx_failed: bool,
+) -> u32 needs { FrameDev } {
+    if !(conn.state is .Established | .CloseWait) || conn.fin_sent || max_segs == 0 {
+        return 0
     }
 
     let mss32 = max_u32(conn.peer_mss.to_u32(), TCP_MIN_PEER_MSS.to_u32())
@@ -907,10 +992,8 @@ priv fn tcp_flush_tx(
         in_flight = conn.tx_len
     }
 
-    // Send up to 6 MSS segments per poll pass within `min(peer_wnd, 6 * mss)` so the
-    // full 8 KB TX window flies out in a single Wi-Fi TXOP burst.
     let sent_segs: u32 = 0
-    while in_flight < conn.tx_len && in_flight < max_in_flight && sent_segs < 6 {
+    while in_flight < conn.tx_len && in_flight < max_in_flight && sent_segs < max_segs {
         let unsent = conn.tx_len - in_flight
         let wnd_room = max_in_flight - in_flight
         let seg_len = min_u32(min_u32(unsent, wnd_room), mss32)
@@ -934,12 +1017,19 @@ priv fn tcp_flush_tx(
             is_last,
         )
         if !ok {
+            tx_failed = true
             break
         }
         conn.last_adv_wnd = conn.rcv_wnd()
+        let is_fresh = seq_ge(conn.snd_nxt, conn.snd_max)
         conn.snd_nxt += seg_len
         if seq_gt(conn.snd_nxt, conn.snd_max) {
             conn.snd_max = conn.snd_nxt
+        }
+        if is_fresh && !conn.rtt_tracking && conn.retx_count == 0 {
+            conn.rtt_tracking = true
+            conn.rtt_seq = conn.snd_nxt
+            conn.rtt_start_ms = now_ms
         }
         in_flight += seg_len
         sent_segs += 1
@@ -948,15 +1038,45 @@ priv fn tcp_flush_tx(
         }
     }
 
+    sent_segs
+}
+
+/// Run post-TX TCP control actions for one slot: zero-window persist arming,
+/// proactive Window Update ACK, and graceful FIN once queued TX drains.
+@overflow(wrap)
+priv fn tcp_flush_ctrl(
+    mut conn: TcpConn,
+    arp: ArpTable,
+    mut tx: [u8],
+    mut stats: NetStats,
+    our_mac: MacAddr,
+    our_ip: Ipv4Addr,
+    mut ip_id: u16,
+    now_ms: u64,
+    sent_segs: u32,
+    mut tx_failed: bool,
+) -> () needs { FrameDev } {
+    if !(conn.state is .Established | .CloseWait) || conn.fin_sent {
+        return
+    }
+
+    let in_flight = seq_diff(conn.snd_nxt, conn.snd_una)
     // If peer advertised zero window while we have unsent TX data, arm persist timer.
     if conn.peer_wnd == 0 && conn.tx_len > 0 && in_flight == 0 && conn.retx_deadline_ms == 0 {
         conn.retx_deadline_ms = now_ms + TCP_PERSIST_MS
     }
 
+    if tx_failed {
+        return
+    }
+
     // If our RX window was previously tight (< 512) and app freed >= 1024 bytes, send Window Update!
     let cur_wnd = conn.rcv_wnd()
     if sent_segs == 0 && conn.last_adv_wnd < 512 && cur_wnd >= 1024 {
-        let _ = send_conn_ack(mut conn, arp, mut tx, mut stats, our_mac, our_ip, mut ip_id)
+        if !send_conn_ack(mut conn, arp, mut tx, mut stats, our_mac, our_ip, mut ip_id) {
+            tx_failed = true
+            return
+        }
     }
 
     // Graceful close: once all TX bytes are ACKed (`tx_len == 0`), send `FIN|ACK`!
@@ -986,15 +1106,19 @@ priv fn tcp_flush_tx(
             conn.snd_nxt = conn.snd_una + 1
             conn.snd_max = conn.snd_nxt
             conn.state = if conn.state == .CloseWait { .LastAck } else { .FinWait1 }
-            conn.rto_ms = TCP_RTO_INIT_MS
+            conn.rto_ms = tcp_base_rto(conn)
             conn.retx_count = 0
+            conn.rtt_tracking = false
             conn.retx_deadline_ms = now_ms + conn.rto_ms.to_u64()
             conn.state_deadline_ms = now_ms + TCP_FIN_TIMEOUT_MS
+        } else {
+            tx_failed = true
         }
     }
 }
 
 /// Check RTO retransmit & state expiration timers for one connection slot.
+/// Returns the number of frames transmitted (0 or 1).
 @overflow(wrap)
 priv fn tcp_check_timers(
     mut conn: TcpConn,
@@ -1005,18 +1129,18 @@ priv fn tcp_check_timers(
     our_ip: Ipv4Addr,
     mut ip_id: u16,
     now_ms: u64,
-) -> () needs { FrameDev } {
+) -> u32 needs { FrameDev } {
     match conn.state {
-        .Closed => {}
+        .Closed => { 0 }
         .SynReceived => {
             if now_ms >= conn.state_deadline_ms {
                 tcp_reset_to_closed(mut conn, false)
-                return
+                return 0
             }
             if conn.retx_deadline_ms != 0 && now_ms >= conn.retx_deadline_ms {
                 if conn.retx_count >= TCP_MAX_RETRIES {
                     tcp_reset_to_closed(mut conn, false)
-                    return
+                    return 0
                 }
                 let wnd = conn.rcv_wnd()
                 let dst_mac = conn_dst_mac(arp, conn)
@@ -1039,23 +1163,26 @@ priv fn tcp_check_timers(
                 )
                 if ok {
                     conn.last_adv_wnd = wnd
+                    conn.rtt_tracking = false
                     conn.retx_count += 1
                     conn.rto_ms = min_u32(conn.rto_ms * 2, TCP_RTO_MAX_MS)
                     conn.retx_deadline_ms = now_ms + conn.rto_ms.to_u64()
+                    return 1
                 }
             }
+            0
         }
         .Established | .CloseWait => {
             if conn.retx_deadline_ms != 0 && now_ms >= conn.retx_deadline_ms {
                 if conn.tx_len == 0 {
                     conn.retx_deadline_ms = 0
-                    return
+                    return 0
                 }
                 if conn.retx_count >= TCP_MAX_RETRIES {
                     // Abort unresponsive peer with RST.
                     let dst_mac = conn_dst_mac(arp, conn)
                     ip_id += 1
-                    let _ = send_tcp_ctrl(
+                    let ok = send_tcp_ctrl(
                         mut tx,
                         mut stats,
                         our_mac,
@@ -1072,7 +1199,7 @@ priv fn tcp_check_timers(
                         false,
                     )
                     tcp_reset_to_closed(mut conn, true)
-                    return
+                    return if ok { 1 } else { 0 }
                 }
                 let mss32 = max_u32(conn.peer_mss.to_u32(), TCP_MIN_PEER_MSS.to_u32())
                 let seg_len = if conn.peer_wnd == 0 {
@@ -1102,22 +1229,26 @@ priv fn tcp_check_timers(
                     if seq_gt(conn.snd_nxt, conn.snd_max) {
                         conn.snd_max = conn.snd_nxt
                     }
+                    // Karn's algorithm: cancel any in-flight RTT measurement on RTO retransmission.
+                    conn.rtt_tracking = false
                     conn.retx_count += 1
                     conn.rto_ms = min_u32(conn.rto_ms * 2, TCP_RTO_MAX_MS)
                     conn.retx_deadline_ms = now_ms + conn.rto_ms.to_u64()
                     conn.dup_ack_count = 0
+                    return 1
                 }
             }
+            0
         }
         .FinWait1 | .LastAck => {
             if now_ms >= conn.state_deadline_ms {
                 tcp_reset_to_closed(mut conn, true)
-                return
+                return 0
             }
             if conn.retx_deadline_ms != 0 && now_ms >= conn.retx_deadline_ms {
                 if conn.retx_count >= TCP_MAX_RETRIES {
                     tcp_reset_to_closed(mut conn, true)
-                    return
+                    return 0
                 }
                 let wnd = conn.rcv_wnd()
                 let dst_mac = conn_dst_mac(arp, conn)
@@ -1140,21 +1271,26 @@ priv fn tcp_check_timers(
                 )
                 if ok {
                     conn.last_adv_wnd = wnd
+                    conn.rtt_tracking = false
                     conn.retx_count += 1
                     conn.rto_ms = min_u32(conn.rto_ms * 2, TCP_RTO_MAX_MS)
                     conn.retx_deadline_ms = now_ms + conn.rto_ms.to_u64()
+                    return 1
                 }
             }
+            0
         }
         .FinWait2 => {
             if now_ms >= conn.state_deadline_ms {
                 tcp_reset_to_closed(mut conn, true)
             }
+            0
         }
         .TimeWait => {
             if now_ms >= conn.state_deadline_ms {
                 tcp_reset_to_closed(mut conn, true)
             }
+            0
         }
     }
 }

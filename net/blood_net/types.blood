@@ -242,6 +242,11 @@ priv fn max_u32(a: u32, b: u32) -> u32 {
 }
 
 @inline
+priv fn clamp_u32(v: u32, lo: u32, hi: u32) -> u32 {
+    if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+@inline
 priv fn min_u16(a: u16, b: u16) -> u16 {
     if a < b { a } else { b }
 }
