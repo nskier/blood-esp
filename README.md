@@ -6,7 +6,7 @@ Bare-metal ESP32-C6 (RISC-V RV32IMAC) toolchain, peripheral register crate, HAL,
   <img src="docs/blood_liquid.webp" alt="FLIP fluid simulation running in bare-metal Blood on an ESP32-C6 with I2C OLED and accelerometer" width="520" />
 </p>
 
-Firmware runs without ESP-IDF or FreeRTOS (loaded by the board's existing ESP32-C6 second-stage bootloader at `0x0`) and builds with stock Blood `0.0.26`. The build script compiles Blood normally through typechecking, ownership, linear-type checking, and the BIR prover, then retargets the freestanding 32-bit LLVM IR to `riscv32-unknown-none-elf` with full LTO and automatic IRAM/Flash placement.
+Firmware runs without ESP-IDF or FreeRTOS (loaded by the board's existing ESP32-C6 second-stage bootloader at `0x0`) and builds with stock Blood `0.0.28`. The build script compiles Blood normally through typechecking, ownership, linear-type checking, and the BIR prover, then retargets the freestanding 32-bit LLVM IR to `riscv32-unknown-none-elf` with full LTO and automatic IRAM/Flash placement.
 
 ## Packages
 
@@ -52,7 +52,7 @@ test "zero-heap sensor cycle" {
 
 ## Requirements
 
-You need [Blood](https://github.com/anomalyco/blood) `0.0.26`, Clang/LLVM with the RISC-V backend (`clang`, `llvm-link`, `llvm-dis`, `opt`, `llc`, `llvm-size`, `llvm-objdump`), `ld.lld` or `rust-lld`, `esptool`, and Python 3.10+.
+You need [Blood](https://github.com/anomalyco/blood) `0.0.28`, Clang/LLVM with the RISC-V backend (`clang`, `llvm-link`, `llvm-dis`, `opt`, `llc`, `llvm-size`, `llvm-objdump`), `ld.lld` or `rust-lld`, `esptool`, and Python 3.10+.
 
 ## Usage
 
@@ -102,22 +102,22 @@ python3 compiler/wifi_rt/fetch_blobs.py
   <img src="results/benchmark_chart.png" alt="ESP32-C6 Hardware Benchmarks: Bare-Metal Blood vs Safe Rust and C++20" width="840" />
 </p>
 
-Measured on an ESP32-C6 (QFN40 rev v0.2, 160 MHz HP core, DIO 80 MHz Flash) with Blood `0.0.26`, `rustc 1.99.0` (`#[forbid(unsafe_code)]` on compute bodies, `-C linker-plugin-lto`), and `clang++ 23.1.8` (`-fno-exceptions -fno-rtti`, `llvm-link` + `clang -O3` bitcode LTO). All 11 binaries share `compiler/rt/` startup, PLL setup, linker script, and `CSR_PCCR_MACHINE` cycle counter, and the tuned tiers (`blood_auto`, `rust_opt_*`, `cpp_o3_restrict_iram`) use matching RV32IMAC tuning (`sifive-e31`, 4-byte loop alignment, post-RA scheduling). Each number is the median of 3 hardware resets with verified checksums. Full tables, `-Oz` results, hashes, and raw logs are in [`results/esp32c6-hardware-report.md`](results/esp32c6-hardware-report.md); workloads are specified in [`bench/workloads.md`](bench/workloads.md).
+Measured on an ESP32-C6 (QFN40 rev v0.2, 160 MHz HP core, DIO 80 MHz Flash) with Blood `0.0.28`, `rustc 1.99.0` (`#[forbid(unsafe_code)]` on compute bodies, `-C linker-plugin-lto`), and `clang++ 23.1.8` (`-fno-exceptions -fno-rtti`, `llvm-link` + `clang -O3` bitcode LTO). All 11 binaries share `compiler/rt/` startup, PLL setup, linker script, and `CSR_PCCR_MACHINE` cycle counter, and the tuned tiers (`blood_auto`, `rust_opt_*`, `cpp_o3_restrict_iram`) use matching RV32IMAC tuning (`sifive-e31`, 4-byte loop alignment, post-RA scheduling). Each number is the median of 3 hardware resets with verified checksums. Full tables, `-Oz` results, hashes, and raw logs are in [`results/esp32c6-hardware-report.md`](results/esp32c6-hardware-report.md); workloads are specified in [`bench/workloads.md`](bench/workloads.md).
 
 | Workload (160 MHz cycles, lower is better) | Blood `auto` (`-O3` IRAM / `-Oz` Flash) | Blood `flash` (`-O3`) | Rust Safe (`-O3`) | Rust Safe Opt (`-O3` IRAM) | C++20 (`-O3`) | C++20 Tuned (`__restrict__` IRAM) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `dsp_fir_q15` (10x512x16 taps) | 272,174 | 276,047 | 784,355 | 273,851 | 355,776 | **269,977** |
-| `telemetry_parse` (20x64 frames) | **130,079** | 134,643 | 149,708 | 135,438 | 131,646 | 137,426 |
-| `fnv1a_4k` (20x4 KB) | **409,980** | 411,104 | 575,174 | 411,290 | 574,335 | 411,001 |
-| `crc32_slice` (10x4 KB) | 450,850 | 453,016 | 493,380 | 415,932 | 452,288 | **415,931** |
-| `sm_warm` (10x128 pkts) | **412,007** | 412,020 | 425,920 | 412,592 | 419,023 | 417,787 |
-| `sm_cold` (post I-cache inv, Flash vs. IRAM) | 42,813 | 77,159 | 79,684 | **42,760** | 78,128 | 42,957 |
-| **Compute + Cold geomean (6)** (Blood `auto` speedup) | 1.000x | 1.114x | 1.463x | 0.995x | 1.229x | 0.998x |
-| `mmio_gpio_burst` (10k writes, APB bus floor) | 360,129 | 360,200 | 360,544 | 360,051 | 360,114 | **360,018** |
-| Total code / `.rodata` | 12,628 / **752 B** | 12,360 / **752 B** | 11,928 / 1,792 B | 11,380 / 1,808 B | **11,332** / 1,648 B | 11,844 / 1,648 B |
+| `dsp_fir_q15` (10x512x16 taps) | 272,174 | 276,139 | 784,355 | 273,851 | 355,776 | **269,977** |
+| `telemetry_parse` (20x64 frames) | **130,069** | 134,624 | 149,708 | 135,438 | 131,646 | 137,426 |
+| `fnv1a_4k` (20x4 KB) | **409,998** | 411,394 | 575,174 | 411,290 | 574,335 | 411,001 |
+| `crc32_slice` (10x4 KB) | 450,850 | 453,066 | 493,380 | 415,932 | 452,288 | **415,931** |
+| `sm_warm` (10x128 pkts) | **411,963** | 416,621 | 425,920 | 412,592 | 419,023 | 417,787 |
+| `sm_cold` (post I-cache inv, Flash vs. IRAM) | 42,959 | 77,671 | 79,684 | **42,760** | 78,128 | 42,957 |
+| **Compute + Cold geomean (6)** (Blood `auto` speedup) | 1.000x | 1.116x | 1.462x | 0.994x | 1.229x | 0.997x |
+| `mmio_gpio_burst` (10k writes, APB bus floor) | 360,021 | 360,115 | 360,544 | 360,051 | 360,114 | **360,018** |
+| Total code / `.rodata` | 12,544 / **752 B** | 12,340 / **752 B** | 11,928 / 1,792 B | 11,380 / 1,808 B | **11,332** / 1,648 B | 11,844 / 1,648 B |
 | Kernel bounds-check calls | **0** | **0** | 3 | **0** | 0 *(unchecked)* | 0 *(unchecked)* |
 
-Across the six compute and cold-cache workloads, Blood `auto` runs 1.46x faster than baseline Safe Rust, 1.23x faster than idiomatic C++20, and within 0.2%–0.5% of the hand-tuned IRAM builds (`0.998x` vs. C++20 `__restrict__` IRAM, `0.995x` vs. bounds-elided Safe Rust IRAM). Because stock Blood's `wasm32` target still carries 64-bit slice lengths, the Blood kernels bound lengths with `requires len <= 0xFFFF_FFFF` and iterate with `u32` counters (0 inner bounds checks, 3 entry `requires` checks across the 10 kernels).
+Across the six compute and cold-cache workloads, Blood `auto` runs 1.46x faster than baseline Safe Rust, 1.23x faster than idiomatic C++20, and within 0.3%–0.6% of the hand-tuned IRAM builds (`0.997x` vs. C++20 `__restrict__` IRAM, `0.994x` vs. bounds-elided Safe Rust IRAM). Because stock Blood's `wasm32` target still carries 64-bit slice lengths, the Blood kernels bound lengths with `requires len <= 0xFFFF_FFFF` and iterate with `u32` counters (0 inner bounds checks, 3 entry `requires` checks across the 10 kernels).
 
 ```sh
 bash bench/blood_bench/build.sh && bash bench/rust_bench/build.sh && bash bench/cpp_bench/build.sh

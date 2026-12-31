@@ -27,14 +27,14 @@
   <rect width="1280" height="810" fill="url(#topGlow)"/>
 
   <text x="52" y="48" font-family="Inter, DejaVu Sans, sans-serif" font-size="26" font-weight="700" fill="#F8FAFC" letter-spacing="-0.5">Bare-Metal Blood vs. Safe Rust &amp; C++20 on ESP32-C6</text>
-  <text x="52" y="72" font-family="FiraCode Nerd Font, DejaVu Sans Mono, monospace" font-size="11.5" fill="#7D899C">160 MHz RV32IMAC · No FPU · No OS · Identical Algorithms · Blood 0.0.26 · rustc 1.99 · clang 23 · 231 silicon runs</text>
+  <text x="52" y="72" font-family="FiraCode Nerd Font, DejaVu Sans Mono, monospace" font-size="11.5" fill="#7D899C">160 MHz RV32IMAC · No FPU · No OS · Identical Algorithms · Blood 0.0.28 · rustc 1.99 · clang 23 · 231 silicon runs</text>
 
   <line x1="52" y1="92" x2="1228" y2="92" stroke="#1C2230" stroke-width="1"/>
   <text x="52" y="128" font-family="Inter, DejaVu Sans, sans-serif">
     <tspan font-size="26" font-weight="800" fill="#FB7185" letter-spacing="-0.6">1.46x</tspan>
     <tspan dx="8" dy="-1" font-size="13.5" font-weight="600" fill="#E2E8F0">faster than Safe Rust (-O3)</tspan>
   </text>
-  <text x="52" y="148" font-family="Inter, DejaVu Sans, sans-serif" font-size="11.5" fill="#7D899C">6-workload geomean (1.39x warm · 1.86x cold wake)</text>
+  <text x="52" y="148" font-family="Inter, DejaVu Sans, sans-serif" font-size="11.5" fill="#7D899C">6-workload geomean (1.39x warm · 1.85x cold wake)</text>
 
   <line x1="446" y1="104" x2="446" y2="152" stroke="#1C2230" stroke-width="1"/>
   <text x="470" y="128" font-family="Inter, DejaVu Sans, sans-serif">
@@ -48,7 +48,7 @@
     <tspan font-size="26" font-weight="800" fill="#FB7185" letter-spacing="-0.6">1.00x</tspan>
     <tspan dx="8" dy="-1" font-size="13.5" font-weight="600" fill="#E2E8F0">parity vs. hand-tuned IRAM</tspan>
   </text>
-  <text x="896" y="148" font-family="Inter, DejaVu Sans, sans-serif" font-size="11.2" fill="#7D899C">0.998x C++ __restrict__ · 0.995x Rust Opt · 0 unsafe</text>
+  <text x="896" y="148" font-family="Inter, DejaVu Sans, sans-serif" font-size="11.2" fill="#7D899C">0.997x C++ __restrict__ · 0.994x Rust Opt · 0 unsafe</text>
 
   <line x1="52" y1="166" x2="1228" y2="166" stroke="#1C2230" stroke-width="1"/>
 
@@ -85,8 +85,8 @@
   <line x1="52" y1="287" x2="1228" y2="287" stroke="#131823" stroke-width="1"/>
   <text x="52" y="317" font-family="Inter, DejaVu Sans, sans-serif" font-size="13.5" font-weight="600" fill="#F1F5F9">Cold-Cache Wake</text>
   <text x="52" y="334" font-family="FiraCode Nerd Font, DejaVu Sans Mono, monospace" font-size="10.2" fill="#64748B">post I-cache inv · base 79.7k</text>
-  <rect x="248" y="296.0" width="451.8" height="13.0" rx="3" fill="url(#bloodGrad)"/>
-  <text x="708.8" y="306.5" font-family="FiraCode Nerd Font, DejaVu Sans Mono, monospace" font-size="11" font-weight="700" fill="#FDA4AF">1.86x · 42.8k cyc</text>
+  <rect x="248" y="296.0" width="449.3" height="13.0" rx="3" fill="url(#bloodGrad)"/>
+  <text x="706.3" y="306.5" font-family="FiraCode Nerd Font, DejaVu Sans Mono, monospace" font-size="11" font-weight="700" fill="#FDA4AF">1.85x · 43.0k cyc</text>
   <rect x="248" y="312.0" width="14.3" height="8.5" rx="3" fill="#818CF8"/>
   <text x="270.3" y="319.5" font-family="FiraCode Nerd Font, DejaVu Sans Mono, monospace" font-size="9.5" fill="#A5B4FC">1.02x · 78.1k</text>
   <rect x="248" y="323.5" width="452.7" height="8.5" rx="3" fill="#EAB308"/>
@@ -106,10 +106,10 @@
   <line x1="52" y1="431" x2="1228" y2="431" stroke="#131823" stroke-width="1"/>
   <text x="52" y="461" font-family="Inter, DejaVu Sans, sans-serif" font-size="13.5" font-weight="600" fill="#F1F5F9">Telemetry Parse</text>
   <text x="52" y="478" font-family="FiraCode Nerd Font, DejaVu Sans Mono, monospace" font-size="10.2" fill="#64748B">20x64 frames · base 149.7k</text>
-  <rect x="248" y="440.0" width="102.2" height="13.0" rx="3" fill="url(#bloodGrad)"/>
-  <text x="359.2" y="450.5" font-family="FiraCode Nerd Font, DejaVu Sans Mono, monospace" font-size="11" font-weight="700" fill="#FDA4AF">1.15x · 130.1k cyc</text>
-  <rect x="482.3" y="439.5" width="42" height="14" rx="3.5" fill="#3B0D1B" stroke="#9F1239" stroke-width="0.9"/>
-  <text x="503.3" y="449.7" text-anchor="middle" font-family="FiraCode Nerd Font, DejaVu Sans Mono, monospace" font-size="8.5" font-weight="700" fill="#FDA4AF">BEST</text>
+  <rect x="248" y="440.0" width="102.3" height="13.0" rx="3" fill="url(#bloodGrad)"/>
+  <text x="359.3" y="450.5" font-family="FiraCode Nerd Font, DejaVu Sans Mono, monospace" font-size="11" font-weight="700" fill="#FDA4AF">1.15x · 130.1k cyc</text>
+  <rect x="482.4" y="439.5" width="42" height="14" rx="3.5" fill="#3B0D1B" stroke="#9F1239" stroke-width="0.9"/>
+  <text x="503.4" y="449.7" text-anchor="middle" font-family="FiraCode Nerd Font, DejaVu Sans Mono, monospace" font-size="8.5" font-weight="700" fill="#FDA4AF">BEST</text>
   <rect x="248" y="456.0" width="93.5" height="8.5" rx="3" fill="#818CF8"/>
   <rect x="248" y="467.5" width="72.9" height="8.5" rx="3" fill="#EAB308"/>
   <rect x="248" y="479.0" width="62.3" height="8.5" rx="3" fill="#38BDF8"/>
@@ -146,7 +146,7 @@
   <text x="661.0" y="745" font-family="Inter, DejaVu Sans, sans-serif" font-size="9.6" fill="#94A3B8">stack buffers vs 13,504 B C++ / Rust</text>
   <rect x="944.5" y="696" width="283.5" height="56" rx="7" fill="#0F131C" stroke="#1E2636" stroke-width="1"/>
   <text x="958.5" y="714" font-family="FiraCode Nerd Font, DejaVu Sans Mono, monospace" font-size="9.2" font-weight="600" fill="#64748B">MMIO GPIO BURST (10K APB)</text>
-  <text x="958.5" y="732" font-family="Inter, DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#FDA4AF">360.1k cyc</text>
+  <text x="958.5" y="732" font-family="Inter, DejaVu Sans, sans-serif" font-size="14" font-weight="700" fill="#FDA4AF">360.0k cyc</text>
   <text x="958.5" y="745" font-family="Inter, DejaVu Sans, sans-serif" font-size="9.6" fill="#94A3B8">vs 360.0k C++ volatile (0-cyc overhead)</text>
   <line x1="52" y1="768" x2="1228" y2="768" stroke="#1C2230" stroke-width="1"/>
   <text x="52" y="791" font-family="FiraCode Nerd Font, DejaVu Sans Mono, monospace" font-size="10.5" fill="#7D899C">

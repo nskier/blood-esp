@@ -311,6 +311,12 @@ ESP_IRAM_FN(__blood_rt_init) void __blood_rt_init(void) {
     __blood_arena_wm = 0;
 }
 ESP_IRAM_FN(__blood_rt_thread_init) void __blood_rt_thread_init(void) {}
+/* Wasm32 instance-retirement latch hooks: bare-metal traps halt permanently,
+ * so Full-LTO inlines and eliminates these around every C/MMIO call at zero cycle cost. */
+ESP_IRAM_FN(__blood_wasm_enter) void __blood_wasm_enter(void) {}
+ESP_IRAM_FN(__blood_wasm_leave) void __blood_wasm_leave(void) {}
+ESP_IRAM_FN(__blood_wasm_host_enter) int32_t __blood_wasm_host_enter(void) { return 0; }
+ESP_IRAM_FN(__blood_wasm_host_leave) void __blood_wasm_host_leave(int32_t prev) { (void)prev; }
 ESP_FLASH_FN(__blood_scope_unwind) void __blood_scope_unwind(void *stop) {
     (void)stop;
     blood_halt_trap(98u, 6u, 0u);
