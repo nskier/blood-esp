@@ -1779,6 +1779,48 @@ test "TCP handles FrameDev.send_tx transient failure and out-of-bounds slot call
     }
 }
 
+test "DHCPv4 client does not bind or announce a zero-second lease" {
+    let client = blood_net.DhcpClient.start(CLI1_MAC)
+    client.state = blood_net.DHCPC_REQUESTING
+    client.offered_ip = CLI1_IP
+    client.server_ip = SRV_IP
+    let client_ip = blood_net.Ipv4Addr.ZERO
+    let client_arp = blood_net.ArpTable.new()
+    let server = blood_net.DhcpServer.new(SRV_IP)
+    let server_arp = blood_net.ArpTable.new()
+    let frame: [u8; 342] = [0u8; 342]
+    let reply: [u8; 342] = [0u8; 342]
+    let req_len = build_client_dhcp(
+        mut frame, CLI1_MAC, client_ip, blood_net.Ipv4Addr.BROADCAST,
+        blood_net.MacAddr.BROADCAST, client.xid, 0x8000, client_ip,
+        blood_net.DHCP_MSG_REQUEST, true, CLI1_IP, true, SRV_IP,
+    )
+    let .Some(req_ip) = blood_net.parse_ipv4(frame, req_len.to_u64()) else { assert false; return }
+    let .Some(req_udp) = blood_net.parse_udp(frame, req_ip) else { assert false; return }
+    let ack_len = blood_net.handle_dhcp(mut server, mut server_arp, SRV_MAC, req_ip, req_udp, frame, mut reply, 11, 150)
+    let .Some(eth) = blood_net.parse_eth(reply, ack_len.to_u64()) else { assert false; return }
+    let .Some(ip) = blood_net.parse_ipv4(reply, ack_len.to_u64()) else { assert false; return }
+
+    // Option 51 follows message type and server ID in the server's reply.
+    let lease_opt: u64 = 42 + 240 + 3 + 6
+    assert reply[lease_opt] == 51 && reply[lease_opt + 1] == 4
+    let lease_secs = blood_net.read_u32_be(reply, lease_opt + 2)
+    assert lease_secs > 0
+    for secs in [0u32, lease_secs] {
+        blood_net.write_u32_be(mut reply, lease_opt + 2, secs)
+        blood_net.write_u16_be(mut reply, 40, 0) // IPv4 UDP permits an omitted checksum.
+        let .Some(udp) = blood_net.parse_udp(reply, ip) else { assert false; return }
+        let tx_len = blood_net.handle_dhcp_client(mut client, mut client_ip, mut client_arp, CLI1_MAC, eth, ip, udp, reply, mut frame, 12, 1000)
+        if secs == 0 {
+            assert tx_len == 0 && client_ip == blood_net.Ipv4Addr.ZERO
+            assert client.state == blood_net.DHCPC_REQUESTING
+        } else {
+            assert tx_len == 42 && client_ip == CLI1_IP
+            assert client.state == blood_net.DHCPC_BOUND
+        }
+    }
+}
+
 test "DHCPv4 client completes DORA handshake against DHCPv4 server and binds IP" {
     provide { MockFrameDev } {
         let client_stack = blood_net.NetStack.new(CLI1_MAC, SRV_IP, MC_PORT)

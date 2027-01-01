@@ -862,6 +862,9 @@ pub fn handle_dhcp_client(
     }
 
     if msg_type == DHCP_MSG_ACK && !yiaddr.is_zero() {
+        if lease_secs == 0 {
+            return 0 // The lease has no usable lifetime.
+        }
         our_ip = yiaddr
         cli.offered_ip = yiaddr
         cli.server_ip = srv_id
