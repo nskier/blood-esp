@@ -12,7 +12,28 @@ CPU_MHZ=160
 BENCH:crc32_slice:533290:0x2f245a0a
 BENCH:telemetry_parse:147774:0x5655da5d
 BENCH:dsp_fir_q15:1230318:0x833d4c83
-BENCH:mmio_gpio_burst:360272:0x60093718
+BENCH:mmio_gpio_burst:366268:0x60093718
+BENCH:cold_flash_state_machine_cold:73960:0x44fdf96a
+BENCH:cold_flash_state_machine_warm:474246:0x3f3c345e
+BENCH:fnv1a_4k:574304:0x0bd35dc5
+=== BENCH_DONE ===
+
+--- RUN SPLIT ---
+ESP-ROM:esp32c6-20220919
+Build:Sep 19 2022
+rst:0x1 (POWERON),boot:0x6c (SPI_FAST_FLASH_BOOT)
+SPIWP:0xee
+mode:DIO, clock div:2
+load:0x40875730,len:0x12e0
+load:0x4086b910,len:0xdc8
+load:0x4086e610,len:0x3180
+entry 0x4086b910
+=== BENCH_START lang=rust opt=Oz ===
+CPU_MHZ=160
+BENCH:crc32_slice:533290:0x2f245a0a
+BENCH:telemetry_parse:147774:0x5655da5d
+BENCH:dsp_fir_q15:1230318:0x833d4c83
+BENCH:mmio_gpio_burst:367260:0x60093718
 BENCH:cold_flash_state_machine_cold:73960:0x44fdf96a
 BENCH:cold_flash_state_machine_warm:474246:0x3f3c345e
 BENCH:fnv1a_4k:574304:0x0bd35dc5
@@ -34,27 +55,6 @@ BENCH:crc32_slice:533290:0x2f245a0a
 BENCH:telemetry_parse:147774:0x5655da5d
 BENCH:dsp_fir_q15:1230318:0x833d4c83
 BENCH:mmio_gpio_burst:360272:0x60093718
-BENCH:cold_flash_state_machine_cold:73960:0x44fdf96a
-BENCH:cold_flash_state_machine_warm:474246:0x3f3c345e
-BENCH:fnv1a_4k:574304:0x0bd35dc5
-=== BENCH_DONE ===
-
---- RUN SPLIT ---
-ESP-ROM:esp32c6-20220919
-Build:Sep 19 2022
-rst:0x1 (POWERON),boot:0x6c (SPI_FAST_FLASH_BOOT)
-SPIWP:0xee
-mode:DIO, clock div:2
-load:0x40875730,len:0x12e0
-load:0x4086b910,len:0xdc8
-load:0x4086e610,len:0x3180
-entry 0x4086b910
-=== BENCH_START lang=rust opt=Oz ===
-CPU_MHZ=160
-BENCH:crc32_slice:533290:0x2f245a0a
-BENCH:telemetry_parse:147774:0x5655da5d
-BENCH:dsp_fir_q15:1230318:0x833d4c83
-BENCH:mmio_gpio_burst:360364:0x60093718
 BENCH:cold_flash_state_machine_cold:73960:0x44fdf96a
 BENCH:cold_flash_state_machine_warm:474246:0x3f3c345e
 BENCH:fnv1a_4k:574304:0x0bd35dc5

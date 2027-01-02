@@ -9,13 +9,13 @@ load:0x4086e610,len:0x3180
 entry 0x4086b910
 === BENCH_START lang=blood opt=oz ===
 CPU_MHZ=160
-BENCH:crc32_slice:534238:0x2f245a0a
-BENCH:telemetry_parse:135512:0x5655da5d
-BENCH:dsp_fir_q15:817166:0x833d4c83
-BENCH:mmio_gpio_burst:360020:0x60093718
-BENCH:cold_flash_state_machine_cold:82336:0x44fdf96a
+BENCH:crc32_slice:534245:0x2f245a0a
+BENCH:telemetry_parse:135278:0x5655da5d
+BENCH:dsp_fir_q15:816870:0x833d4c83
+BENCH:mmio_gpio_burst:360206:0x60093718
+BENCH:cold_flash_state_machine_cold:82060:0x44fdf96a
 BENCH:cold_flash_state_machine_warm:543807:0x3f3c345e
-BENCH:fnv1a_4k:656435:0x0bd35dc5
+BENCH:fnv1a_4k:656673:0x0bd35dc5
 === BENCH_DONE ===
 
 --- RUN SPLIT ---
@@ -30,13 +30,13 @@ load:0x4086e610,len:0x3180
 entry 0x4086b910
 === BENCH_START lang=blood opt=oz ===
 CPU_MHZ=160
-BENCH:crc32_slice:534238:0x2f245a0a
-BENCH:telemetry_parse:135512:0x5655da5d
-BENCH:dsp_fir_q15:817166:0x833d4c83
-BENCH:mmio_gpio_burst:360020:0x60093718
-BENCH:cold_flash_state_machine_cold:82336:0x44fdf96a
+BENCH:crc32_slice:534245:0x2f245a0a
+BENCH:telemetry_parse:135278:0x5655da5d
+BENCH:dsp_fir_q15:816870:0x833d4c83
+BENCH:mmio_gpio_burst:360206:0x60093718
+BENCH:cold_flash_state_machine_cold:82060:0x44fdf96a
 BENCH:cold_flash_state_machine_warm:543807:0x3f3c345e
-BENCH:fnv1a_4k:656435:0x0bd35dc5
+BENCH:fnv1a_4k:656673:0x0bd35dc5
 === BENCH_DONE ===
 
 --- RUN SPLIT ---
@@ -51,11 +51,11 @@ load:0x4086e610,len:0x3180
 entry 0x4086b910
 === BENCH_START lang=blood opt=oz ===
 CPU_MHZ=160
-BENCH:crc32_slice:534238:0x2f245a0a
-BENCH:telemetry_parse:135512:0x5655da5d
-BENCH:dsp_fir_q15:817166:0x833d4c83
-BENCH:mmio_gpio_burst:360020:0x60093718
-BENCH:cold_flash_state_machine_cold:82336:0x44fdf96a
+BENCH:crc32_slice:534245:0x2f245a0a
+BENCH:telemetry_parse:135278:0x5655da5d
+BENCH:dsp_fir_q15:816870:0x833d4c83
+BENCH:mmio_gpio_burst:360206:0x60093718
+BENCH:cold_flash_state_machine_cold:82060:0x44fdf96a
 BENCH:cold_flash_state_machine_warm:543807:0x3f3c345e
-BENCH:fnv1a_4k:656435:0x0bd35dc5
+BENCH:fnv1a_4k:656673:0x0bd35dc5
 === BENCH_DONE ===

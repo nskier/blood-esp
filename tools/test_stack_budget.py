@@ -236,7 +236,7 @@ def test_blood_net_constructor_stack_regression() -> None:
         pkg_dir = tmp / "net_smoke_pkg"
         pkg_dir.mkdir()
         (tmp / "workspace.blood").write_text(
-            'Workspace {\n    toolchain: "0.0.28"\n    members: [\n        "blood_net"\n        "net_smoke_pkg"\n    ]\n}\n',
+            'Workspace {\n    toolchain: "0.0.30"\n    members: [\n        "blood_net"\n        "net_smoke_pkg"\n    ]\n}\n',
             encoding="utf-8",
         )
         (pkg_dir / "package.blood").write_text(

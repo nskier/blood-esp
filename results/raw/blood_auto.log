@@ -9,12 +9,12 @@ load:0x4086e610,len:0x3180
 entry 0x4086b910
 === BENCH_START lang=blood opt=auto ===
 CPU_MHZ=160
-BENCH:crc32_slice:450850:0x2f245a0a
-BENCH:telemetry_parse:130069:0x5655da5d
+BENCH:crc32_slice:450848:0x2f245a0a
+BENCH:telemetry_parse:130060:0x5655da5d
 BENCH:dsp_fir_q15:272174:0x833d4c83
-BENCH:mmio_gpio_burst:360021:0x60093718
-BENCH:cold_flash_state_machine_cold:42959:0x44fdf96a
-BENCH:cold_flash_state_machine_warm:411963:0x3f3c345e
+BENCH:mmio_gpio_burst:360018:0x60093718
+BENCH:cold_flash_state_machine_cold:42803:0x44fdf96a
+BENCH:cold_flash_state_machine_warm:411925:0x3f3c345e
 BENCH:fnv1a_4k:409998:0x0bd35dc5
 === BENCH_DONE ===
 
@@ -30,12 +30,12 @@ load:0x4086e610,len:0x3180
 entry 0x4086b910
 === BENCH_START lang=blood opt=auto ===
 CPU_MHZ=160
-BENCH:crc32_slice:450850:0x2f245a0a
-BENCH:telemetry_parse:130069:0x5655da5d
+BENCH:crc32_slice:450848:0x2f245a0a
+BENCH:telemetry_parse:130060:0x5655da5d
 BENCH:dsp_fir_q15:272174:0x833d4c83
-BENCH:mmio_gpio_burst:360021:0x60093718
-BENCH:cold_flash_state_machine_cold:42959:0x44fdf96a
-BENCH:cold_flash_state_machine_warm:411963:0x3f3c345e
+BENCH:mmio_gpio_burst:360018:0x60093718
+BENCH:cold_flash_state_machine_cold:42803:0x44fdf96a
+BENCH:cold_flash_state_machine_warm:411925:0x3f3c345e
 BENCH:fnv1a_4k:409998:0x0bd35dc5
 === BENCH_DONE ===
 
@@ -51,11 +51,11 @@ load:0x4086e610,len:0x3180
 entry 0x4086b910
 === BENCH_START lang=blood opt=auto ===
 CPU_MHZ=160
-BENCH:crc32_slice:450850:0x2f245a0a
-BENCH:telemetry_parse:130069:0x5655da5d
+BENCH:crc32_slice:450848:0x2f245a0a
+BENCH:telemetry_parse:130060:0x5655da5d
 BENCH:dsp_fir_q15:272174:0x833d4c83
-BENCH:mmio_gpio_burst:360021:0x60093718
-BENCH:cold_flash_state_machine_cold:42959:0x44fdf96a
-BENCH:cold_flash_state_machine_warm:411963:0x3f3c345e
+BENCH:mmio_gpio_burst:360018:0x60093718
+BENCH:cold_flash_state_machine_cold:42803:0x44fdf96a
+BENCH:cold_flash_state_machine_warm:411925:0x3f3c345e
 BENCH:fnv1a_4k:409998:0x0bd35dc5
 === BENCH_DONE ===

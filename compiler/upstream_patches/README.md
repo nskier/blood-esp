@@ -1,6 +1,6 @@
 # Upstream Blood compiler patches
 
-Two patches against [`anomalyco/blood`](https://github.com/anomalyco/blood) (`v0.0.28` @ `c3b7430d145ebedb7248e0b92a86780d14c8c211`), verified with Blood `0.0.28` and LLVM 23.1.8 (`riscv32` backend). Both apply cleanly with `git apply --check` on a fresh `v0.0.28` checkout.
+Two patches against [`anomalyco/blood`](https://github.com/anomalyco/blood) (`c3b7430d145ebedb7248e0b92a86780d14c8c211`), verified with LLVM 23.1.8 (`riscv32` backend). Both apply cleanly with `git apply --check` on a fresh checkout at `c3b7430d`; on `v0.0.30` (`c28f0905`), 4 files have small context drift (`0001`: `native_link.blood`, `libllvm.blood`; `0002`: `body/wasm.blood`, `ir.blood`) and need rebasing.
 
 [`0001-riscv32-baremetal-targets.patch`](./0001-riscv32-baremetal-targets.patch) (37 files, +296/-79) adds `TargetArch.RiscV32`, `TargetOsKind.BareMetal`, `ParsedEnv.Elf`, `CAbi.RiscVIlp32`, and `RiscV32Profile` / `TargetSpec.RiscV32`, along with `esp32c3` (`riscv32imc`), `esp32c6` (`riscv32imac`), and `esp32p4` (`riscv32imafc`) target profiles. It separates canonical Blood triples from normalized `riscv32-unknown-none-elf` LLVM triples (`push_target_header`) and default ISA features, sets the RV32 data layout (`e-m:e-p:32:32-i64:64-n32-S128`), registers `RISCV` in `libllvm/load.blood`, implements Clang-23-matched `riscv_ilp32_agg` lowering, gates volatile widths to `U8`/`U16`/`U32`, and updates target test tables.
 
@@ -11,15 +11,17 @@ Out of scope for this series: removing `thread_local` / `@llvm.threadlocal.addre
 ## Applying
 
 ```sh
-git clone --depth 1 --branch v0.0.28 https://github.com/anomalyco/blood.git blood-upstream
+git clone --depth 1 https://github.com/anomalyco/blood.git blood-upstream
 cd blood-upstream
+git fetch --depth 1 origin c3b7430d145ebedb7248e0b92a86780d14c8c211
+git checkout c3b7430d145ebedb7248e0b92a86780d14c8c211
 git am /path/to/blood-esp/compiler/upstream_patches/0001-riscv32-baremetal-targets.patch
 git am /path/to/blood-esp/compiler/upstream_patches/0002-embedded-freestanding-rt-and-align.patch
 ```
 
 ## Verification
 
-Run inside the patched `v0.0.28` checkout with Blood `0.0.28`. All 36 tests pass:
+Run inside the patched checkout at `c3b7430d`. All 36 tests pass:
 
 ```text
 $ blood check compiler/emit/libllvm.blood compiler/llvm/runtime/embedded.blood compiler/emit/cc_tests.blood
